@@ -438,3 +438,17 @@ When the user corrects your approach, append a one-line rule here before ending 
 - User-facing copy: never a comma before "and"; write "one time" as two words, never "one-time".
 - Shares exist for albums, playlists and the player queue — not individual songs.
 - Drop a one-line status note when working silently for a long stretch.
+
+---
+
+## 13. Fork only: BUR4KBEY/substreamer `release` branch
+
+**This section exists only in the fork. Keep it when merging upstream into `release`; never send it upstream.**
+
+`release` is upstream `master` plus fork-only commits; `README.md` on `release` describes the fork, not upstream.
+
+- Any change merged into `release` that adds, removes or changes user-visible behaviour, settings, requirements, the release process or the install/update flow must update `README.md` in the same change.
+- Keep the "What the fork adds" table in sync with `git log master..release`: one row per fork change, with its upstream PR status. When upstream merges a fork change, remove its row, even if the fork's own commit still shows in that log.
+- Never document upstream features as fork features. If it is on `master`, it is not a fork addition.
+- Release facts (tag scheme, APK name, signing, versionCode rule) come from `.github/workflows/fork-release.yml`. When the workflow changes, update the README sections that describe it.
+- Keep the README plain: sentence-case headings, no em dashes, no filler, no upstream marketing copy.
