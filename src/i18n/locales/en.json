@@ -632,6 +632,8 @@
   "byOwner": "by {{owner}}",
   "noTracks": "No tracks",
   "noTracksPlaylistSubtitle": "When you add tracks to this playlist they will appear here. If you already have tracks, check your server is reachable and pull to refresh.",
+  "searchInPlaylist": "Search in playlist",
+  "noTrackMatches": "No tracks match your search",
   "couldntLoadPlaylist": "Couldn't Load Playlist",
   "loadPlaylistError": "Substreamer ran into an issue loading this playlist.",
   "failedToLoadPlaylist": "Failed to load playlist",
