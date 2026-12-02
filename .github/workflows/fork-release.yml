@@ -1,11 +1,13 @@
 name: Fork release
 
 # Fork-only: builds the signed Android APK on GitHub-hosted runners and publishes
-# it as a GitHub release for ObtainX. Push a tag like v8.1.9-fork.1 to run it.
+# it as a GitHub release for ObtainX. Push a tag like v8.1.9-1-fork to run it.
+# ObtainX ignores the number in a "-fork.N" suffix and calls every such release
+# the same build; a leading "-N" counts as a build number it orders.
 on:
   push:
     tags:
-      - 'v*-fork.*'
+      - 'v*-*-fork'
 
 jobs:
   release:
@@ -54,9 +56,10 @@ jobs:
         run: |
           # versionCode = upstream code * 10 + fork number: above its upstream base,
           # below the next upstream release, so Android accepts every update in order.
-          N="${TAG##*-fork.}"
+          T="${TAG%-fork}"
+          N="${T##*-}"
           [[ "$N" =~ ^[1-9]$ ]] || { echo "::error::fork number must be 1-9, got '$N'"; exit 1; }
-          BASE="${TAG#v}"; BASE="${BASE%%-fork.*}"
+          BASE="${T#v}"; BASE="${BASE%-*}"
           [ "$(jq -r .expo.version app.json)" = "$BASE" ] || { echo "::error::$TAG does not match app.json version"; exit 1; }
           jq --arg v "${TAG#v}" --argjson n "$N" \
             '.expo.version = $v | .expo.android.versionCode = .expo.android.versionCode * 10 + $n' \
@@ -106,4 +109,4 @@ jobs:
           gh release create "$TAG" "Substreamer-${TAG}-release.apk" \
             --verify-tag \
             --title "$TAG" \
-            --notes "Upstream ${TAG%%-fork.*} plus the fork fixes on the \`release\` branch of ${GITHUB_REPOSITORY}."
+            --notes "Upstream ${TAG%-*-fork} plus the fork fixes on the \`release\` branch of ${GITHUB_REPOSITORY}."
