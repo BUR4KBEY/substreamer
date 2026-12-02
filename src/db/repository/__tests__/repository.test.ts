@@ -45,6 +45,7 @@ import {
   listPlaylistsBefore,
   playlistCursorOf,
   playlistListRowToPlaylist,
+  searchPlaylists,
   setPlaylistSongs,
   upsertPlaylists,
 } from '../playlists';
@@ -618,6 +619,21 @@ describe('playlists repository', () => {
     const pl = playlistListRowToPlaylist(row!);
     expect(pl.created).toBeUndefined();
     expect(pl.changed).toBeUndefined();
+  });
+
+  it('searches names case- and accent-insensitively, A–Z, with LIKE wildcards inert', async () => {
+    await upsertPlaylists(db(), [
+      playlist('p3', 'The Cafe Sessions'), // article-stripped: "cafe sessions"
+      playlist('p1', 'Café Del Mar'),
+      playlist('p2', 'Road Trip'),
+      playlist('p4', '100% Hits'),
+    ]);
+    expect((await searchPlaylists(db(), 'CAFE')).map((r) => r.id)).toEqual(['p1', 'p3']);
+    expect((await searchPlaylists(db(), 'rip')).map((r) => r.id)).toEqual(['p2']);
+    // `%` / `_` normalize away, so they can never act as wildcards.
+    expect((await searchPlaylists(db(), '100%')).map((r) => r.id)).toEqual(['p4']);
+    expect(await searchPlaylists(db(), '_')).toEqual([]);
+    expect(await searchPlaylists(db(), '   ')).toEqual([]);
   });
 
   it('pages backward and prunes/deletes', async () => {

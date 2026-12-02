@@ -13,9 +13,10 @@ jest.mock('../../store/persistence/kvStorage', () =>
  */
 
 import React from 'react';
-import { render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import type { Child } from '../../services/subsonicService';
+import i18n from '../../i18n/i18n';
 import type { TrackRowProps } from '../../components/TrackRow';
 
 const mockTrackRowProps: TrackRowProps[] = [];
@@ -178,7 +179,7 @@ jest.mock('../../store/processingOverlayStore', () => ({
   runWithOverlay: jest.fn(),
 }));
 
-import { PlaylistDetailScreen } from '../playlist-detail';
+import { filterPlaylistTracks, PlaylistDetailScreen } from '../playlist-detail';
 
 beforeEach(() => {
   mockTrackRowProps.length = 0;
@@ -195,5 +196,32 @@ describe('PlaylistDetailScreen — options-sheet source', () => {
     for (const props of mockTrackRowProps) {
       expect(props.optionsSource).toBe('playlist-detail');
     }
+  });
+});
+
+describe('PlaylistDetailScreen — track search', () => {
+  it('matches title, artist and album, accent- and case-insensitively', () => {
+    const tracks = [
+      { id: 'a', title: 'Café', artist: 'X', album: 'One' },
+      { id: 'b', title: 'Song', artist: 'Beyoncé', album: 'Two' },
+      { id: 'c', title: 'Tune', artist: 'Y', album: 'Night Drive' },
+    ] as Child[];
+    expect(filterPlaylistTracks(tracks, 'CAFE').map((x) => x.id)).toEqual(['a']);
+    expect(filterPlaylistTracks(tracks, 'beyonce').map((x) => x.id)).toEqual(['b']);
+    expect(filterPlaylistTracks(tracks, 'drive').map((x) => x.id)).toEqual(['c']);
+    expect(filterPlaylistTracks(tracks, '  ')).toBe(tracks);
+  });
+
+  it('narrows the rows but a tap still queues the whole playlist', async () => {
+    render(<PlaylistDetailScreen />);
+    const input = await screen.findByPlaceholderText(i18n.t('searchInPlaylist'));
+    mockTrackRowProps.length = 0;
+
+    act(() => fireEvent.changeText(input, 'second'));
+
+    await waitFor(() => expect(mockTrackRowProps.length).toBeGreaterThan(0));
+    // Every render after the keystroke shows only the match.
+    expect(new Set(mockTrackRowProps.map((p) => p.track.id))).toEqual(new Set(['s2']));
+    expect(mockTrackRowProps[0].songs?.map((s) => s.id)).toEqual(['s1', 's2']);
   });
 });

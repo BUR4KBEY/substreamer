@@ -50,7 +50,7 @@
 
 **Search** — Quick search access on any main screen, Full search for more results from your entire library, automatically switches to seaching your downloaded content when in offline mode.
 
-**Playlist Management** - Add any song to any playlist or create a new one on the fly, remove or re-order tracks in any saved playlist, quick access to save Artist Top Songs as a new playlist or save your current player queue as a new playlist.
+**Playlist Management** - Add any song to any playlist or create a new one on the fly, remove or re-order tracks in any saved playlist, search your playlists by name or the tracks inside one, quick access to save Artist Top Songs as a new playlist or save your current player queue as a new playlist.
 
 **Sharing** - full support for sharing albums or playlists (server support dependant), allows you to set a server address override in case you have a different public address for people to access what you share with them, quick copy to clipboard so you can share it anywhere.  Full share management functionality in settings.
 
