@@ -1,0 +1,109 @@
+name: Fork release
+
+# Fork-only: builds the signed Android APK on GitHub-hosted runners and publishes
+# it as a GitHub release for ObtainX. Push a tag like v8.1.9-fork.1 to run it.
+on:
+  push:
+    tags:
+      - 'v*-fork.*'
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+      # Both are needed by actions/attest to sign the APK's build provenance.
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: 17
+
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+
+      - name: Install NDK and CMake
+        run: sdkmanager "ndk;27.1.12297006" "cmake;3.22.1"
+
+      - name: Check signing secrets
+        env:
+          RELEASE_KEYSTORE_FILE: ${{ secrets.RELEASE_KEYSTORE_FILE }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          # An APK under any other key can't update the installed one, so fail before building.
+          for v in RELEASE_KEYSTORE_FILE RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
+            [ -n "${!v}" ] || { echo "::error::secret $v is not set"; exit 1; }
+          done
+
+      - name: Set fork version
+        run: |
+          # versionCode = upstream code * 10 + fork number: above its upstream base,
+          # below the next upstream release, so Android accepts every update in order.
+          N="${TAG##*-fork.}"
+          [[ "$N" =~ ^[1-9]$ ]] || { echo "::error::fork number must be 1-9, got '$N'"; exit 1; }
+          BASE="${TAG#v}"; BASE="${BASE%%-fork.*}"
+          [ "$(jq -r .expo.version app.json)" = "$BASE" ] || { echo "::error::$TAG does not match app.json version"; exit 1; }
+          jq --arg v "${TAG#v}" --argjson n "$N" \
+            '.expo.version = $v | .expo.android.versionCode = .expo.android.versionCode * 10 + $n' \
+            app.json > app.json.tmp && mv app.json.tmp app.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate the Android project
+        run: npx expo prebuild --platform android --no-install
+        env:
+          CI: 1
+
+      - name: Build
+        working-directory: android
+        run: ./gradlew --no-daemon assembleRelease -PreactNativeArchitectures=arm64-v8a
+
+      - name: Sign APK
+        env:
+          RELEASE_KEYSTORE_FILE: ${{ secrets.RELEASE_KEYSTORE_FILE }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          # The prebuilt project signs release builds with the debug key; apksigner replaces it.
+          echo "$RELEASE_KEYSTORE_FILE" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          APK="Substreamer-${TAG}-release.apk"
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          "$APKSIGNER" sign --ks "$RUNNER_TEMP/release.keystore" \
+            --ks-pass env:RELEASE_STORE_PASSWORD --ks-key-alias "$RELEASE_KEY_ALIAS" \
+            --key-pass env:RELEASE_KEY_PASSWORD \
+            --out "$APK" android/app/build/outputs/apk/release/app-release.apk
+          rm "$RUNNER_TEMP/release.keystore"
+          "$APKSIGNER" verify --print-certs "$APK"
+
+      # Attest before publishing. ObtainX caches an "Unverified Build" result
+      # for a version, so the attestation must exist when the release appears.
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: Substreamer-${{ github.ref_name }}-release.apk
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" "Substreamer-${TAG}-release.apk" \
+            --verify-tag \
+            --title "$TAG" \
+            --notes "Upstream ${TAG%%-fork.*} plus the fork fixes on the \`release\` branch of ${GITHUB_REPOSITORY}."
