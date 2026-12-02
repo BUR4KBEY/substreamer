@@ -40,6 +40,7 @@ import { layoutPreferencesStore } from './layoutPreferencesStore';
 import { lyricsStore } from './lyricsStore';
 import { mbidOverrideStore } from './mbidOverrideStore';
 import { musicCacheStore } from './musicCacheStore';
+import { navidromeHistoryStore } from './navidromeHistoryStore';
 import { offlineModeStore } from './offlineModeStore';
 import { pendingScrobbleStore } from './pendingScrobbleStore';
 import { playbackSettingsStore } from './playbackSettingsStore';
@@ -94,6 +95,8 @@ const allStores = [
   lyricsStore,
   mbidOverrideStore,
   musicCacheStore,
+  // The import cursor belongs to the account whose history logout just wiped.
+  navidromeHistoryStore,
   offlineModeStore,
   pendingScrobbleStore,
   playbackSettingsStore,

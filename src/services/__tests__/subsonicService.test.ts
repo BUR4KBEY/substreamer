@@ -593,6 +593,33 @@ describe('API wrapper functions', () => {
     });
   });
 
+  describe('getSongResult keeps the failure modes apart', () => {
+    const respondWith = (response: unknown) => {
+      const { default: SubsonicAPI } = require('subsonic-api');
+      SubsonicAPI.prototype.getSong = jest.fn().mockResolvedValue(response);
+      const { getSongResult, getApi } = require('../subsonicService');
+      getApi();
+      return getSongResult('s1');
+    };
+
+    it('reports the song, not-found for code 70 and failed for anything else', async () => {
+      expect(await respondWith({ status: 'ok', song: { id: 's1' } })).toEqual({ status: 'ok', song: { id: 's1' } });
+      expect(await respondWith({ status: 'failed', error: { code: 70 } })).toEqual({ status: 'not-found' });
+      expect(await respondWith({ status: 'failed', error: { code: 40 } })).toEqual({ status: 'failed' });
+    });
+
+    it('reports failed on a transport throw and with no API', async () => {
+      const { default: SubsonicAPI } = require('subsonic-api');
+      SubsonicAPI.prototype.getSong = jest.fn().mockRejectedValue(new Error('fail'));
+      const { getSongResult, getApi } = require('../subsonicService');
+      getApi();
+      expect(await getSongResult('s1')).toEqual({ status: 'failed' });
+
+      mockAuthStore.getState.mockReturnValue({ isLoggedIn: false } as any);
+      expect(await getSongResult('s1')).toEqual({ status: 'failed' });
+    });
+  });
+
   it('getRecentlyAddedAlbums returns empty when no API', async () => {
     mockAuthStore.getState.mockReturnValue({ isLoggedIn: false } as any);
     const { getRecentlyAddedAlbums } = require('../subsonicService');

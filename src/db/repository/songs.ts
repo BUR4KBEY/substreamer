@@ -430,6 +430,17 @@ export const songIdsPresent = (db: InternalDb, ids: string[]): Promise<Set<strin
         )
         .then((rows) => new Set(rows.map((r) => r.id)));
 
+/** Library songs by id, as complete `Child`s; ids not in the table are absent. */
+export async function getSongsByIds(db: InternalDb, ids: string[]): Promise<LibrarySong[]> {
+  if (ids.length === 0) return [];
+  const rows = await db.getAllAsync<SongListRow>(
+    `SELECT ${SONG_LIST_COLS} FROM songs WHERE id IN (SELECT value FROM json_each(?))`,
+    [JSON.stringify(ids)],
+  );
+  await hydrateSongRows(db, rows);
+  return rows.map(songListRowToChild);
+}
+
 /** Distinct album ids that already have songs — the "done" set the basic-path song walk
  *  diffs against the album ids to find which albums still need their songs fetched. */
 export const listSongAlbumIds = (db: InternalDb): Promise<string[]> =>

@@ -13,6 +13,7 @@ export type SyncScope =
   | 'favorites'
   | 'genres'
   | 'all'
+  | 'listening'
   | 'full-walk'
   | 'song-sync'
   | 'change-detect';

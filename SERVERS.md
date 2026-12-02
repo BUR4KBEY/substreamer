@@ -312,6 +312,58 @@ Useful when a report has to be attributed to an implementation:
 
 ---
 
+## Navidrome play history
+
+On Navidrome, Substreamer imports the user's server-side play history into My Listening, so
+plays from other clients and devices count (Settings → Library & Data → Listening History →
+Import server play history). Plays are still submitted only through Subsonic `scrobble`; the
+import never writes to the server. Read from Navidrome v0.65.0
+(`reference/navidrome`, `b2debbb`).
+
+**Endpoint.** `GET /api/scrobble` on the native API (mounted at `<BasePath>/api`,
+`consts/consts.go:61`; route `server/nativeapi/native_api.go:80`). It was added by
+navidrome/navidrome#5761, first released in 0.64.0. Older servers have no route and answer
+404; Substreamer then reports "Not available on this server" and stops. Other server types
+never call it.
+
+- **Auth.** The native API does not accept Subsonic `u`/`t`/`s` parameters: the router's
+  `Authenticator` resolves the user only from config, a JWT or the external-auth header and
+  otherwise answers 401 (`server/auth.go:265-272`). Get a JWT with
+  `POST <BasePath>/auth/login` and a JSON body `{"username","password"}`
+  (`server/server.go:216,220`; token at `server/auth.go:65`), and send it as
+  `X-ND-Authorization: Bearer <token>` (`server/auth.go:163`, `consts/consts.go:33`). Every
+  response carries a refreshed token in the same header (`server/auth.go:321`). Substreamer
+  keeps the token in memory only and logs in again on a 401.
+- **Rows.** `[{"id","mediaFileId","submissionTime"}]` (`model/scrobble.go:10-15`), only the
+  logged-in user's (`persistence/scrobble_repository.go:30`). `id` is the table's
+  `INTEGER PRIMARY KEY` (migration `20260712211040_add_primary_key_and_update_index_for_scrobbles.sql:3`).
+  `mediaFileId` is the Subsonic song id. `submissionTime` is Unix seconds.
+- **Filters and paging.** `from`/`to` are inclusive bounds on `submission_time`
+  (`persistence/scrobble_repository.go:17-23`). `_sort=submission_time` is the only mapped
+  sort (`:42`). `_start`/`_end` become `OFFSET`/`LIMIT _end-_start`
+  (`github.com/deluan/rest` `controller.go` `parseOptions`); the total is in
+  `X-Total-Count`, exposed to CORS (`server/middlewares.go:104`).
+- **Precision.** Subsonic `scrobble` reads `time` as milliseconds (`utils/req/req.go:98`)
+  and the row stores `submissionTime.Unix()` (`persistence/scrobble_repository.go:52`), so a
+  play Substreamer submitted comes back truncated to the second. Substreamer skips a server
+  row when it already holds its own play of the same song in that second.
+- **When rows exist.** Recorded on every successful submission when `EnableScrobbleHistory`
+  is on (`core/scrobbler/play_tracker.go:528-529`), which is the default
+  (`conf/configuration.go:1113`). Deleting a song deletes its rows (`ON DELETE CASCADE`,
+  same migration, line 4-6). A `mediaFileId` that `getSong` no longer finds answers error 70
+  (`server/subsonic/browsing.go:251-253`); Substreamer skips and counts it.
+
+**How Substreamer pages it.** Oldest first from a saved cursor (the last `submissionTime`
+plus the row ids seen at it), 500 rows a page, cursor saved after each page so an
+interrupted run resumes. Imported plays get the id `nd:<row id>`, so importing the same row
+twice is a no-op. A row submitted later with a timestamp older than the cursor (another
+client's offline queue) is not picked up.
+
+**Sources:** [navidrome/navidrome#5761](https://github.com/navidrome/navidrome/pull/5761),
+[Navidrome](https://github.com/navidrome/navidrome), [deluan/rest](https://github.com/deluan/rest).
+
+---
+
 ## Transcoding profiles
 
 The audio quality picker exposes a curated set of stream/download format presets.
