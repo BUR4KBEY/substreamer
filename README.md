@@ -7,12 +7,19 @@ Android APK.
 
 - Based on upstream **8.1.9** (`master` of this repo mirrors upstream `master`).
 - Fork changes live on the `release` branch.
-- Android only (arm64). No iOS build.
+- Android only (arm64). I don't use iOS: there is no iOS build, and iOS changes are out of scope
+  for this fork. Shared code may still touch iOS files, but they are not built or tested here.
 - License: [GPL-3.0](LICENSE), same as upstream.
 
 For the official app, features, support and translations, use the
 [upstream repository](https://github.com/ghenry22/substreamer). Please don't report fork-only
 problems upstream.
+
+## Personal use and no warranty
+
+This fork is for my own personal use. It is shared as is, without any warranty, and I accept no
+liability for anything that happens from using it, including data loss on your device or your
+server. Use it at your own risk. GPL-3.0 sections 15 and 16 apply in full.
 
 ## What the fork adds
 
@@ -22,6 +29,7 @@ Everything here is on `release` and not on upstream `master`
 | Change | Status upstream |
 | --- | --- |
 | Navidrome play history import (see below) | Fork only |
+| Search playlists by name in Library > Playlists, and search the tracks inside a playlist (see below) | Fork only |
 | Resume the last queue when a media button (Bluetooth, One UI "Play last song", Waze) starts the app from cold, instead of an ANR | Open upstream as [#348](https://github.com/ghenry22/substreamer/pull/348) |
 | Register as a music app, so system music shortcuts (One UI's play-music button) can open it | Open upstream as [#349](https://github.com/ghenry22/substreamer/pull/349) |
 | Separate app id `com.ghenry22.substream2.fork`, named "Substreamer Fork" | Fork only |
@@ -54,6 +62,18 @@ Known limits:
 - Plays of songs that no longer exist on the server are skipped.
 
 Endpoint, auth and paging details: [SERVERS.md](SERVERS.md#navidrome-play-history).
+
+### Playlist search
+
+- **Library > Playlists:** a "Search playlists" field under the segment buttons narrows the list
+  by name as you type. Case and accents don't matter ("cafe" finds "Café Del Mar"). It also
+  narrows the Downloaded list, so it works offline.
+- **Inside a playlist:** a "Search in playlist" field at the top narrows the tracks by title,
+  artist or album. While it has text, the cover and playlist info are hidden so the matches stay
+  above the keyboard.
+- Tapping a match plays it as part of the whole playlist, so playback carries on through the
+  rest of the playlist. Play and Shuffle always use the whole playlist.
+- The in-playlist field is hidden while editing a playlist.
 
 ## Download and updates with ObtainX
 

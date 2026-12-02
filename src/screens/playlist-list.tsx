@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import Ionicons from '@react-native-vector-icons/ionicons/static';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { PlaylistListView, type PlaylistLayout } from '../components/PlaylistListView';
 import { useFetchOnHydrated } from '../hooks/useFetchOnHydrated';
+import { useTheme } from '../hooks/useTheme';
 import { onPullToRefresh } from '../services/dataSyncService';
 import {
   countPlaylists,
@@ -11,6 +13,7 @@ import {
   listPlaylistsBefore,
   playlistCursorOf,
   playlistListRowToPlaylist,
+  searchPlaylists,
   type PlaylistListRow,
 } from '../db/repository/playlists';
 import { type Cursor } from '../db/repository/core';
@@ -19,10 +22,14 @@ import { getDb } from '../store/persistence/db';
 import { musicCacheStore } from '../store/musicCacheStore';
 import { offlineModeStore } from '../store/offlineModeStore';
 import { refreshPlaylistLibrary } from '../services/normalizedLibrarySync';
+import { normalize } from '../services/searchMatch';
 import { syncStatusStore } from '../store/syncStatusStore';
+import { settingsStyles } from '../styles/settingsStyles';
 import { type IoniconsName } from '../utils/iconNames';
 
 const PAGE = 120;
+/** Height of the search field overlay: pill (38) + bottom gap (8). */
+const SEARCH_FIELD_HEIGHT = 46;
 /** Alphabet-scroller letters — all active in keyset mode (the loaded window can't
  *  reveal which letters exist; a tap on an empty letter seeks to the next one). */
 const ALL_LETTERS = new Set<string>([
@@ -249,15 +256,18 @@ function KeysetPlaylistList({
 /** Downloaded filter reads the BOUNDED download tables straight from SQL
  *  (`cached_items` ⋈ `cached_playlists`, never-reaped and offline-safe), not the paged
  *  library — A–Z on the same stored `sort_title` the keyset browse orders by, so the
- *  filter cannot reorder the list. No partial gate: playlists download atomically. */
+ *  filter cannot reorder the list. No partial gate: playlists download atomically.
+ *  `query` (already normalized) narrows the bounded set in memory. */
 function FilteredPlaylistList({
   layout,
   contentInsetTop,
   emptyProps,
+  query,
 }: {
   layout: PlaylistLayout;
   contentInsetTop: number;
   emptyProps: EmptyProps;
+  query: string;
 }) {
   // `revision` is the download tables' change signal: SQL has no Zustand subscription, so
   // without it a download completing under the user leaves this list silently stale.
@@ -284,6 +294,11 @@ function FilteredPlaylistList({
     };
   }, [revision]);
 
+  const items = useMemo(
+    () => (query ? rows.filter((r) => normalize(r.name).includes(query)) : rows),
+    [rows, query],
+  );
+
   const [refreshing, setRefreshing] = useState(false);
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -296,7 +311,7 @@ function FilteredPlaylistList({
 
   return (
     <PlaylistListView
-      items={rows}
+      items={items}
       toPlaylist={playlistListRowToPlaylist}
       sortKeyOf={downloadedPlaylistSortKey}
       layout={layout}
@@ -304,7 +319,63 @@ function FilteredPlaylistList({
       onRefresh={handleRefresh}
       refreshing={refreshing}
       showAlphabetScroller
-      scrollToTopTrigger="downloaded"
+      scrollToTopTrigger={`downloaded:${query}`}
+      contentInsetTop={contentInsetTop}
+      {...emptyProps}
+    />
+  );
+}
+
+/** Library search: every playlist whose name contains `query`, read whole from SQL
+ *  (see `searchPlaylists`). Re-runs when a playlist fetch lands. */
+function SearchedPlaylistList({
+  layout,
+  contentInsetTop,
+  emptyProps,
+  query,
+}: {
+  layout: PlaylistLayout;
+  contentInsetTop: number;
+  emptyProps: EmptyProps;
+  query: string;
+}) {
+  const lastFetchedAt = syncStatusStore((s) => s.playlistLibraryLastFetchedAt);
+  const [refreshTick, setRefreshTick] = useState(0);
+  // Null until the first read lands; afterwards the previous result stays on screen while
+  // the next keystroke's read is in flight, so typing never flashes a spinner.
+  const [rows, setRows] = useState<PlaylistListRow[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const db = getDb();
+      const list = db ? await searchPlaylists(db, query) : [];
+      if (alive) setRows(list);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [query, lastFetchedAt, refreshTick]);
+
+  const [refreshing, setRefreshing] = useState(false);
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await onPullToRefresh('playlists');
+      setRefreshTick((t) => t + 1);
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+
+  return (
+    <PlaylistListView
+      items={rows ?? []}
+      toPlaylist={playlistListRowToPlaylist}
+      layout={layout}
+      loading={rows === null}
+      onRefresh={handleRefresh}
+      refreshing={refreshing}
+      scrollToTopTrigger={`search:${query}`}
       contentInsetTop={contentInsetTop}
       {...emptyProps}
     />
@@ -321,39 +392,90 @@ export function PlaylistListScreen({
   contentInsetTop?: number;
 }) {
   const { t } = useTranslation();
+  const { colors } = useTheme();
   const offlineMode = offlineModeStore((s) => s.offlineMode);
+  const [search, setSearch] = useState('');
+  const query = normalize(search);
+  const clearSearch = useCallback(() => setSearch(''), []);
+  const listInsetTop = contentInsetTop + SEARCH_FIELD_HEIGHT;
 
-  // Three states, most specific first. Offline keeps its own copy (it explains the mode,
-  // not the chip); the Downloaded chip on its own says the filter emptied the list; with
-  // no filter the list view's "No playlists / from your server" copy is correct.
-  const emptyProps: EmptyProps = offlineMode
+  // Four states, most specific first. A search that matched nothing says so; offline
+  // keeps its own copy (it explains the mode, not the chip); the Downloaded chip on its
+  // own says the filter emptied the list; with no filter the list view's "No playlists /
+  // from your server" copy is correct.
+  const emptyProps: EmptyProps = query
     ? {
-        emptyIcon: 'cloud-offline-outline',
-        emptyMessage: t('noDownloadedPlaylists'),
-        emptySubtitle: t('noDownloadedPlaylistsSubtitle'),
+        emptyIcon: 'search-outline',
+        emptyMessage: t('noPlaylistMatches'),
+        emptySubtitle: t('tryAdjustingFilters'),
       }
-    : downloadedOnly
+    : offlineMode
       ? {
-          emptyMessage: t('noMatchesForFilters'),
-          emptySubtitle: t('tryAdjustingFilters'),
+          emptyIcon: 'cloud-offline-outline',
+          emptyMessage: t('noDownloadedPlaylists'),
+          emptySubtitle: t('noDownloadedPlaylistsSubtitle'),
         }
-      : {};
+      : downloadedOnly
+        ? {
+            emptyMessage: t('noMatchesForFilters'),
+            emptySubtitle: t('tryAdjustingFilters'),
+          }
+        : {};
 
   return (
     <View style={styles.container}>
       {downloadedOnly ? (
         <FilteredPlaylistList
           layout={layout}
-          contentInsetTop={contentInsetTop}
+          contentInsetTop={listInsetTop}
           emptyProps={emptyProps}
+          query={query}
+        />
+      ) : query ? (
+        <SearchedPlaylistList
+          layout={layout}
+          contentInsetTop={listInsetTop}
+          emptyProps={emptyProps}
+          query={query}
         />
       ) : (
         <KeysetPlaylistList
           layout={layout}
-          contentInsetTop={contentInsetTop}
+          contentInsetTop={listInsetTop}
           emptyProps={emptyProps}
         />
       )}
+      <View style={[styles.searchOverlay, { top: contentInsetTop }]}>
+        <View style={[settingsStyles.filterPill, { backgroundColor: colors.inputBg + 'D9' }]}>
+          <Ionicons
+            name="search"
+            size={18}
+            color={colors.textSecondary}
+            style={settingsStyles.filterIcon}
+          />
+          <TextInput
+            style={[settingsStyles.filterInput, { color: colors.textPrimary }]}
+            placeholder={t('searchPlaylists')}
+            placeholderTextColor={colors.textSecondary}
+            value={search}
+            onChangeText={setSearch}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="search"
+            accessibilityLabel={t('searchPlaylists')}
+          />
+          {search.length > 0 && (
+            <Pressable
+              onPress={clearSearch}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={t('clear')}
+            >
+              <Ionicons name="close-circle" size={18} color={colors.textSecondary} />
+            </Pressable>
+          )}
+        </View>
+      </View>
     </View>
   );
 }
@@ -361,5 +483,12 @@ export function PlaylistListScreen({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  searchOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    paddingHorizontal: 16,
+    zIndex: 1,
   },
 });

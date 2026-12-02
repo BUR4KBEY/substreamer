@@ -50,11 +50,13 @@ import { moreOptionsStore } from '../store/moreOptionsStore';
 import { musicCacheStore } from '../store/musicCacheStore';
 import { offlineModeStore } from '../store/offlineModeStore';
 import { fetchPlaylistDetail } from '../services/detailFetchService';
+import { normalize } from '../services/searchMatch';
 import { getDb } from '../store/persistence/db';
 import { getPlaylistDetail } from '../db/repository/details';
 import { syncStatusStore } from '../store/syncStatusStore';
 import { processingOverlayStore } from '../store/processingOverlayStore';
-
+import { settingsStyles } from '../styles/settingsStyles';
+import type { ThemeColors } from '../constants/theme';
 import { formatCompactDuration } from '../utils/formatters';
 
 import { type Child, type PlaylistWithSongs } from '../services/subsonicService';
@@ -207,6 +209,61 @@ const PlaylistEditHeader = memo(function PlaylistEditHeader({
   );
 });
 
+/**
+ * Track search in the list header. Holds its own text and reports through a stable
+ * `onChange`, for the same reason as `PlaylistEditHeader`: the header must not be
+ * rebuilt per keystroke or the input loses focus.
+ */
+const PlaylistTrackSearch = memo(function PlaylistTrackSearch({
+  colors,
+  onChange,
+  t,
+}: {
+  colors: ThemeColors;
+  onChange: (text: string) => void;
+  t: (key: string) => string;
+}) {
+  const [text, setText] = useState('');
+  const handleChange = useCallback(
+    (v: string) => {
+      setText(v);
+      onChange(v);
+    },
+    [onChange],
+  );
+  const handleClear = useCallback(() => handleChange(''), [handleChange]);
+  return (
+    <View style={[settingsStyles.filterPill, styles.trackSearch, { backgroundColor: colors.inputBg }]}>
+      <Ionicons name="search" size={18} color={colors.textSecondary} style={settingsStyles.filterIcon} />
+      <TextInput
+        style={[settingsStyles.filterInput, { color: colors.textPrimary }]}
+        placeholder={t('searchInPlaylist')}
+        placeholderTextColor={colors.textSecondary}
+        value={text}
+        onChangeText={handleChange}
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="search"
+        accessibilityLabel={t('searchInPlaylist')}
+      />
+      {text.length > 0 && (
+        <Pressable onPress={handleClear} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('clear')}>
+          <Ionicons name="close-circle" size={18} color={colors.textSecondary} />
+        </Pressable>
+      )}
+    </View>
+  );
+});
+
+/** Tracks whose title, artist or album contains the (normalized) query. */
+export function filterPlaylistTracks(tracks: Child[], query: string): Child[] {
+  const q = normalize(query);
+  if (!q) return tracks;
+  return tracks.filter((tr) =>
+    [tr.title, tr.artist, tr.album].some((field) => normalize(field).includes(q)),
+  );
+}
+
 export function PlaylistDetailScreen() {
   const { t } = useTranslation();
   const { colors } = useTheme();
@@ -290,6 +347,10 @@ export function PlaylistDetailScreen() {
   });
 
   const tracks = useMemo(() => playlist?.entry ?? [], [playlist?.entry]);
+  const [trackQuery, setTrackQuery] = useState('');
+  const visibleTracks = useMemo(() => filterPlaylistTracks(tracks, trackQuery), [tracks, trackQuery]);
+  // Changes only when a query starts or ends, so the header is not rebuilt per keystroke.
+  const searching = normalize(trackQuery) !== '';
 
   /* ---- Edit mode handlers ---- */
 
@@ -298,6 +359,8 @@ export function PlaylistDetailScreen() {
     nameRef.current = playlist?.name ?? '';
     commentRef.current = playlist?.comment ?? '';
     setEditedPublic(!!playlist?.public);
+    // The search field unmounts in edit mode; drop its query so it can't filter unseen.
+    setTrackQuery('');
     setEditing(true);
   }, [tracks, playlist]);
 
@@ -533,7 +596,12 @@ export function PlaylistDetailScreen() {
 
     return (
       <View>
-        <View style={styles.hero}>
+        {/* Above the cover, and the cover collapses while searching: under a tall hero */}
+        {/* the keyboard would cover the field and its matches. */}
+        {!editing && tracks.length > 0 && (
+          <PlaylistTrackSearch colors={colors} onChange={setTrackQuery} t={t} />
+        )}
+        <View style={[styles.hero, searching && styles.hidden]}>
           <View style={styles.heroImageWrap}>
             <CachedImage
               coverArtId={playlist.coverArt}
@@ -543,7 +611,7 @@ export function PlaylistDetailScreen() {
             />
           </View>
         </View>
-        <View style={styles.info}>
+        <View style={[styles.info, searching && styles.hidden]}>
           {editing ? (
             <PlaylistEditHeader
               colors={colors}
@@ -628,20 +696,27 @@ export function PlaylistDetailScreen() {
         <View style={styles.trackListSpacer} />
       </View>
     );
-  }, [playlist, colors, tracks, editing, editedTracks, editedPublic, isOwn, t]);
+  }, [playlist, colors, tracks, editing, editedTracks, editedPublic, isOwn, searching, t]);
 
   const listEmpty = useMemo(
-    () => (
-      <View style={styles.emptyTracks}>
-        <Text style={[styles.emptyTracksTitle, { color: colors.textPrimary }]}>
-          {t('noTracks')}
-        </Text>
-        <Text style={[styles.emptyTracksSubtitle, { color: colors.textSecondary }]}>
-          {t('noTracksPlaylistSubtitle')}
-        </Text>
-      </View>
-    ),
-    [colors.textPrimary, colors.textSecondary, t],
+    () =>
+      trackQuery && tracks.length > 0 ? (
+        <View style={styles.emptyTracks}>
+          <Text style={[styles.emptyTracksTitle, { color: colors.textPrimary }]}>
+            {t('noTrackMatches')}
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.emptyTracks}>
+          <Text style={[styles.emptyTracksTitle, { color: colors.textPrimary }]}>
+            {t('noTracks')}
+          </Text>
+          <Text style={[styles.emptyTracksSubtitle, { color: colors.textSecondary }]}>
+            {t('noTracksPlaylistSubtitle')}
+          </Text>
+        </View>
+      ),
+    [colors.textPrimary, colors.textSecondary, t, trackQuery, tracks.length],
   );
 
   if (loading || !transitionComplete) {
@@ -724,13 +799,14 @@ export function PlaylistDetailScreen() {
         />
       ) : (
         <FlashList
-          data={tracks}
+          data={visibleTracks}
           renderItem={renderItem}
           keyExtractor={keyExtractor}
           drawDistance={LIST_DRAW_DISTANCE}
           ListHeaderComponent={listHeader}
           ListEmptyComponent={listEmpty}
           onScrollBeginDrag={closeOpenRow}
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           contentContainerStyle={listContentStyle}
           refreshControl={
@@ -884,6 +960,14 @@ const styles = StyleSheet.create({
   },
   trackListSpacer: {
     height: 8,
+  },
+  trackSearch: {
+    marginHorizontal: 16,
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  hidden: {
+    display: 'none',
   },
   emptyTracks: {
     paddingHorizontal: 16,

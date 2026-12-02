@@ -24,9 +24,11 @@ jest.mock('../../components/PlaylistListView', () => ({
 jest.mock('../../services/normalizedLibrarySync', () => ({ refreshPlaylistLibrary: jest.fn() }));
 
 import React from 'react';
-import { act, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { ensureNormalizedSchema } from '../../db/createNormalizedTables';
+import { upsertPlaylists } from '../../db/repository/playlists';
+import i18n from '../../i18n/i18n';
 import { getDb } from '../../store/persistence/db';
 import { upsertCachedItem } from '../../store/persistence/musicCacheTables';
 import { musicCacheStore } from '../../store/musicCacheStore';
@@ -221,5 +223,48 @@ describe('PlaylistListScreen — the downloaded filter is name-ordered', () => {
     await waitFor(() => expect(latest().items).toHaveLength(3));
     // `"Alpha"` → a…, `The Bravo Mix` → bravo…, `Zulu Mix` → zulu…
     expect(latest().items.map((p) => p.id)).toEqual(['z-alpha', 'a-bravo', 'm-zulu']);
+  });
+});
+
+describe('PlaylistListScreen — search field', () => {
+  const type = (text: string): void => {
+    fireEvent.changeText(screen.getByPlaceholderText(i18n.t('searchPlaylists')), text);
+  };
+
+  beforeEach(async () => {
+    db().runSync('DELETE FROM playlists');
+    syncStatusStore.setState({ playlistLibraryLastFetchedAt: 1, playlistLibraryLoading: false });
+    await upsertPlaylists(db(), [
+      { id: 'p1', name: 'Café Del Mar', songCount: 1, duration: 0, created: new Date(0), changed: new Date(0) },
+      { id: 'p2', name: 'Road Trip', songCount: 1, duration: 0, created: new Date(0), changed: new Date(0) },
+    ]);
+  });
+
+  it('narrows the library list by name, accent-insensitively, and restores it on clear', async () => {
+    render(<PlaylistListScreen />);
+    await waitFor(() => expect(latest().items.map((p) => p.id)).toEqual(['p1', 'p2']));
+
+    type('cafe');
+    await waitFor(() => expect(latest().items.map((p) => p.id)).toEqual(['p1']));
+
+    type('');
+    await waitFor(() => expect(latest().items.map((p) => p.id)).toEqual(['p1', 'p2']));
+  });
+
+  it('says the search found nothing, not that the library is empty', async () => {
+    render(<PlaylistListScreen />);
+    type('zzz');
+    await waitFor(() => expect(latest()).toMatchObject({ items: [], loading: false }));
+    expect(latest().emptyMessage).toBe('No playlists match your search');
+  });
+
+  it('narrows the downloaded list too', async () => {
+    seedDownloadedPlaylist('pl1');
+    seedDownloadedPlaylist('pl2');
+    render(<PlaylistListScreen downloadedOnly />);
+    await waitFor(() => expect(latest().items).toHaveLength(2));
+
+    type('PLAYLIST PL2');
+    await waitFor(() => expect(latest().items.map((p) => p.id)).toEqual(['pl2']));
   });
 });

@@ -452,3 +452,4 @@ When the user corrects your approach, append a one-line rule here before ending 
 - Never document upstream features as fork features. If it is on `master`, it is not a fork addition.
 - Release facts (tag scheme, APK name, signing, versionCode rule) come from `.github/workflows/fork-release.yml`. When the workflow changes, update the README sections that describe it.
 - Keep the README plain: sentence-case headings, no em dashes, no filler, no upstream marketing copy.
+- The fork is Android only and the owner does not use iOS. Do not build, test or verify iOS for fork changes, and do not spend work on iOS-only fixes. Shared code still has to compile for both platforms.
