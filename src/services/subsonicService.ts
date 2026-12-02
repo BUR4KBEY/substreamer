@@ -444,6 +444,26 @@ export async function getAlbum(albumId: string): Promise<AlbumWithSongsID3 | nul
   return result.status === 'ok' ? result.album : null;
 }
 
+/** Outcome of a song fetch; `not-found` is the server's own error 70, as in
+ *  {@link AlbumFetchResult}. */
+export type SongFetchResult =
+  | { status: 'ok'; song: Child }
+  | { status: 'not-found' }
+  | { status: 'failed' };
+
+export async function getSongResult(id: string): Promise<SongFetchResult> {
+  const api = getApi();
+  if (!api) return { status: 'failed' };
+  try {
+    const response = await api.getSong({ id });
+    if (response.song != null) return { status: 'ok', song: response.song };
+    if (subsonicErrorCode(response) === SUBSONIC_ERROR_NOT_FOUND) return { status: 'not-found' };
+    return { status: 'failed' };
+  } catch {
+    return { status: 'failed' };
+  }
+}
+
 export async function getAlbumInfo2(albumId: string): Promise<AlbumInfo | null> {
   const api = getApi();
   if (!api) return null;

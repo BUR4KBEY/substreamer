@@ -145,6 +145,23 @@ export async function existingScrobbleIds(ids: readonly string[]): Promise<Set<s
   }
 }
 
+/**
+ * Every play this install recorded itself (not an `nd:` import from the Navidrome
+ * history) between two ms timestamps, inclusive. Throws on a failed read: an empty
+ * answer would let the history import double count.
+ */
+export async function localPlaysBetween(
+  fromMs: number,
+  toMs: number,
+): Promise<{ song_id: string; time: number }[]> {
+  const db = getDb();
+  if (db === null) throw new Error('database unavailable');
+  return db.getAllAsync<{ song_id: string; time: number }>(
+    `SELECT song_id, time FROM ${TABLE} WHERE time BETWEEN ? AND ? AND id NOT LIKE 'nd:%';`,
+    [fromMs, toMs],
+  );
+}
+
 /** Return the total scrobble row count. Used by diagnostics. */
 export async function countScrobbles(): Promise<number> {
   const db = getDb();

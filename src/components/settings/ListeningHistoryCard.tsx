@@ -1,13 +1,16 @@
 import Ionicons from '@react-native-vector-icons/ionicons/static';
 import { useRouter } from 'expo-router';
+import i18next from 'i18next';
 import { useState } from 'react';
-import { Modal, Pressable, Text, View } from 'react-native';
+import { Modal, Pressable, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '../../hooks/useTheme';
 import { settingsStyles } from '../../styles/settingsStyles';
+import { syncNavidromeHistory } from '../../services/navidromeHistoryService';
 import { completedScrobbleStore } from '../../store/completedScrobbleStore';
+import { navidromeHistoryStore } from '../../store/navidromeHistoryStore';
 import { pendingScrobbleStore } from '../../store/pendingScrobbleStore';
 import { scrobbleExclusionStore } from '../../store/scrobbleExclusionStore';
 import {
@@ -15,6 +18,9 @@ import {
   SCROBBLE_MILESTONES,
   type ScrobbleTrigger,
 } from '../../store/playbackSettingsStore';
+import { serverInfoStore } from '../../store/serverInfoStore';
+import { fireAndForget } from '../../utils/fireAndForget';
+import { getDateTimeFormat } from '../../utils/intl';
 import { SettingsSectionTitle } from './SettingsSectionTitle';
 
 export function ListeningHistoryCard() {
@@ -33,6 +39,28 @@ export function ListeningHistoryCard() {
   );
   const scrobbleTrigger = playbackSettingsStore((s) => s.scrobbleTrigger);
   const setScrobbleTrigger = playbackSettingsStore((s) => s.setScrobbleTrigger);
+  const showHistoryImport = serverInfoStore((s) => s.serverType?.toLowerCase() === 'navidrome');
+  const historyImportEnabled = navidromeHistoryStore((s) => s.enabled);
+  const historyStatus = navidromeHistoryStore((s) => s.lastStatus);
+  const historyLastSyncAt = navidromeHistoryStore((s) => s.lastSyncAt);
+  const historyImported = navidromeHistoryStore((s) => s.importedCount);
+  const historySkipped = navidromeHistoryStore((s) => s.skippedCount);
+
+  const handleToggleHistoryImport = (enabled: boolean) => {
+    navidromeHistoryStore.getState().setEnabled(enabled);
+    if (enabled) fireAndForget(syncNavidromeHistory(), 'settings.navidromeHistory');
+  };
+
+  const historyStatusLabel =
+    historyStatus === 'unsupported'
+      ? t('historyImportUnavailable')
+      : historyStatus === 'error'
+        ? t('historyImportFailed')
+        : historyLastSyncAt
+          ? getDateTimeFormat(i18next.language, { dateStyle: 'medium', timeStyle: 'short' }).format(
+              new Date(historyLastSyncAt),
+            )
+          : t('never');
 
   const triggerLabel = (v: ScrobbleTrigger) =>
     v === 100 ? t('scrobbleAfterOnFinish') : t('scrobbleAfterPercent', { percent: v });
@@ -69,6 +97,48 @@ export function ListeningHistoryCard() {
               {completedScrobbleCount}
             </Text>
           </View>
+          {showHistoryImport && (
+            <>
+              <View style={[settingsStyles.infoRow, { borderBottomColor: colors.border }]}>
+                <Text style={[settingsStyles.infoLabel, { color: colors.textPrimary }]}>
+                  {t('importServerHistory')}
+                </Text>
+                <Switch
+                  value={historyImportEnabled}
+                  onValueChange={handleToggleHistoryImport}
+                  trackColor={{ false: colors.border, true: colors.primary }}
+                />
+              </View>
+              {historyImportEnabled && (
+                <>
+                  <View style={[settingsStyles.infoRow, { borderBottomColor: colors.border }]}>
+                    <Text style={[settingsStyles.infoLabel, { color: colors.textPrimary }]}>
+                      {t('lastHistoryImport')}
+                    </Text>
+                    <Text style={[settingsStyles.infoValue, { color: colors.textSecondary }]}>
+                      {historyStatusLabel}
+                    </Text>
+                  </View>
+                  <View style={[settingsStyles.infoRow, { borderBottomColor: colors.border }]}>
+                    <Text style={[settingsStyles.infoLabel, { color: colors.textPrimary }]}>
+                      {t('importedPlays')}
+                    </Text>
+                    <Text style={[settingsStyles.infoValue, { color: colors.textSecondary }]}>
+                      {historyImported}
+                    </Text>
+                  </View>
+                  <View style={[settingsStyles.infoRow, { borderBottomColor: colors.border }]}>
+                    <Text style={[settingsStyles.infoLabel, { color: colors.textPrimary }]}>
+                      {t('skippedPlays')}
+                    </Text>
+                    <Text style={[settingsStyles.infoValue, { color: colors.textSecondary }]}>
+                      {historySkipped}
+                    </Text>
+                  </View>
+                </>
+              )}
+            </>
+          )}
           <View style={[settingsStyles.infoRow, { borderBottomColor: colors.border }]}>
             <Text style={[settingsStyles.infoLabel, { color: colors.textPrimary }]}>{t('scrobbleExclusions')}</Text>
             <Text style={[settingsStyles.infoValue, { color: colors.textSecondary }]}>

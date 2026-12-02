@@ -20,6 +20,7 @@ import { usePeriodAggregates, usePlaybackAnalytics, type TimePeriod } from '../h
 import { useRefreshControlKey } from '../hooks/useRefreshControlKey';
 import { useTheme } from '../hooks/useTheme';
 import { useTransitionComplete } from '../hooks/useTransitionComplete';
+import { onPullToRefresh } from '../services/dataSyncService';
 import { playTrack } from '../services/playerService';
 import { type Child } from '../services/subsonicService';
 import { completedScrobbleStore } from '../store/completedScrobbleStore';
@@ -155,7 +156,9 @@ export function MyListeningScreen() {
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     const delay = minDelay();
-    // Refresh the SQL aggregates: the store's all-time cache + the period query.
+    // Pull new server plays first (Navidrome only; a no-op elsewhere and offline), then
+    // refresh the SQL aggregates: the store's all-time cache + the period query.
+    await onPullToRefresh('listening');
     await completedScrobbleStore.getState().refreshFromDb();
     refreshPeriod();
     await delay;

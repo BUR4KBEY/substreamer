@@ -45,6 +45,7 @@ import {
   runNormalizedLibrarySync,
 } from './normalizedLibrarySync';
 import { fetchScanStatus, registerScanCompletedHook } from './scanService';
+import { syncNavidromeHistory } from './navidromeHistoryService';
 import { registerScrobbleBatchCompletedHook } from './scrobbleService';
 import { canUserScan } from './serverCapabilityService';
 import {
@@ -89,7 +90,8 @@ export type PullToRefreshScope =
   | 'playlists'
   | 'favorites'
   | 'genres'
-  | 'all';
+  | 'all'
+  | 'listening';
 
 /**
  * The sync retried a failing request, failed again, and stopped to tell the user why.
@@ -147,6 +149,9 @@ async function performScope(scope: SyncScope): Promise<void> {
       return;
     case 'genres':
       await genreStore.getState().fetchGenres();
+      return;
+    case 'listening':
+      await syncNavidromeHistory();
       return;
     case 'all':
       // `allSettled` so that if any scope fetcher is ever refactored to
@@ -426,6 +431,8 @@ async function resumeFlowBody(): Promise<void> {
         /* library fetch swallows its own errors; walk will see empty albums */
       }
       if (syncStatusStore.getState().generation !== startGen) return;
+      // After the library fetch, so imported plays find their songs locally.
+      fireAndForget(syncNavidromeHistory(), 'sync.navidromeHistory');
       if (!offlineModeStore.getState().offlineMode) {
         // Detect changes since last session (scan status or newest-album probe) and
         // surface any new albums + their songs. Detect errors are swallowed — fire
@@ -583,7 +590,7 @@ async function fetchSongsForAlbums(ids: readonly string[]): Promise<void> {
  * of scrobbleService.
  */
 export async function onScrobbleCompleted(): Promise<void> {
-  await albumListsStore.getState().refreshRecentlyPlayed();
+  await Promise.all([albumListsStore.getState().refreshRecentlyPlayed(), syncNavidromeHistory()]);
 }
 
 /**
