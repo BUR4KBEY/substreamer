@@ -13,6 +13,7 @@ import { removeItemFromQueue, toggleStar } from '../services/moreOptionsService'
 import { type Child } from '../services/subsonicService';
 import { addToPlaylistStore } from '../store/addToPlaylistStore';
 import { offlineModeStore } from '../store/offlineModeStore';
+import { isExternalTrack } from '../utils/externalIds';
 import { formatTrackDuration } from '../utils/formatters';
 
 import type { ThemeColors } from '../constants/theme';
@@ -61,7 +62,8 @@ export const QueueItemRow = memo(function QueueItemRow({
   const starred = useIsStarred('song', track.id);
   const downloadStatus = useDownloadStatus('song', track.id);
   const rating = useRating(track.id, track.userRating);
-  const offlineMode = offlineModeStore((s) => s.offlineMode);
+  // Add-to-playlist and star are server actions: none offline, none for an external track.
+  const noServerActions = offlineModeStore((s) => s.offlineMode) || isExternalTrack(track);
 
   const handleRemove = useCallback(() => {
     removeItemFromQueue(index);
@@ -99,7 +101,7 @@ export const QueueItemRow = memo(function QueueItemRow({
 
   const leftActions: SwipeAction[] = useMemo(
     () =>
-      offlineMode
+      noServerActions
         ? []
         : [
             {
@@ -116,11 +118,11 @@ export const QueueItemRow = memo(function QueueItemRow({
               onPress: handleToggleStar,
             },
           ],
-    [starred, colors.red, colors.primary, handleToggleStar, handleAddToPlaylist, offlineMode, t],
+    [starred, colors.red, colors.primary, handleToggleStar, handleAddToPlaylist, noServerActions, t],
   );
 
   return (
-    <SwipeableRow rightActions={rightActions} leftActions={leftActions} enableFullSwipeRight={!isActive} enableFullSwipeLeft={!offlineMode} restingBackgroundColor="transparent" onPress={handlePress} onLongPress={onLongPress ? handleLongPress : undefined}>
+    <SwipeableRow rightActions={rightActions} leftActions={leftActions} enableFullSwipeRight={!isActive} enableFullSwipeLeft={!noServerActions} restingBackgroundColor="transparent" onPress={handlePress} onLongPress={onLongPress ? handleLongPress : undefined}>
       <View style={[styles.row, { borderBottomColor: colors.border }]}>
         {/* Cover art with now-playing overlay */}
         <View style={styles.coverWrap}>

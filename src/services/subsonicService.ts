@@ -261,6 +261,20 @@ function applyUrlAuth(params: URLSearchParams, username: string): void {
   }
 }
 
+/**
+ * The Subsonic auth query params (`u` + `t`/`s` or `p`, plus `v`/`c`) exactly as stream and
+ * cover URLs carry them, for services that authenticate against this server with them.
+ * Null until `ensureCoverArtAuth()` has minted the token, or when logged out.
+ */
+export function getUrlAuthParams(): URLSearchParams | null {
+  const { isLoggedIn, username } = authStore.getState();
+  if (!isLoggedIn || !username) return null;
+  if (cachedCoverArtKey === null || !cachedCoverArtToken) return null;
+  const params = new URLSearchParams({ v: SUBSONIC_API_VERSION, c: SUBSONIC_CLIENT_NAME });
+  applyUrlAuth(params, username);
+  return params;
+}
+
 export function getCoverArtUrl(
   coverArtId: string,
   size?: number,
@@ -442,6 +456,19 @@ export async function getAlbumResult(albumId: string): Promise<AlbumFetchResult>
 export async function getAlbum(albumId: string): Promise<AlbumWithSongsID3 | null> {
   const result = await getAlbumResult(albumId);
   return result.status === 'ok' ? result.album : null;
+}
+
+/** One song by id, or `null` for every failure. */
+export async function getSong(id: string): Promise<Child | null> {
+  const api = getApi();
+  if (!api) return null;
+  try {
+    const response = await api.getSong({ id });
+    return response.song ?? null;
+  } catch {
+    // Unreachable server or unknown id — the caller has nothing to show either way.
+    return null;
+  }
 }
 
 export async function getAlbumInfo2(albumId: string): Promise<AlbumInfo | null> {

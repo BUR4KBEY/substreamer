@@ -13,6 +13,8 @@ export interface PlaybackToastState {
    * without duplicating the component.
    */
   successLabel: string | null;
+  /** Optional label override for the error state, the counterpart of `successLabel`. */
+  errorLabel: string | null;
   /** Timestamp when `show()` was called — used to enforce minimum loading duration. */
   _showedAt: number;
 
@@ -24,6 +26,8 @@ export interface PlaybackToastState {
    * user just needs a quick confirmation (download enqueued, etc.).
    */
   flashSuccess: (label: string) => void;
+  /** Flash a one-shot error pill with a custom label. */
+  flashError: (label: string) => void;
   fail: () => void;
   hide: () => void;
 }
@@ -31,9 +35,10 @@ export interface PlaybackToastState {
 export const playbackToastStore = create<PlaybackToastState>()((set, get) => ({
   status: 'idle',
   successLabel: null,
+  errorLabel: null,
   _showedAt: 0,
 
-  show: () => set({ status: 'loading', successLabel: null, _showedAt: Date.now() }),
+  show: () => set({ status: 'loading', successLabel: null, errorLabel: null, _showedAt: Date.now() }),
 
   succeed: () => {
     const elapsed = Date.now() - get()._showedAt;
@@ -47,11 +52,17 @@ export const playbackToastStore = create<PlaybackToastState>()((set, get) => ({
     _showedAt: Date.now(),
   }),
 
+  flashError: (label) => set({
+    status: 'error',
+    errorLabel: label,
+    _showedAt: Date.now(),
+  }),
+
   fail: () => {
     const elapsed = Date.now() - get()._showedAt;
     const remaining = Math.max(0, MIN_LOADING_MS - elapsed);
-    setTimeout(() => set({ status: 'error' }), remaining);
+    setTimeout(() => set({ status: 'error', errorLabel: null }), remaining);
   },
 
-  hide: () => set({ status: 'idle', successLabel: null }),
+  hide: () => set({ status: 'idle', successLabel: null, errorLabel: null }),
 }));

@@ -90,6 +90,7 @@ import { initNetInfoConfig } from '../services/netInfoConfig';
 import { startMonitoring, stopMonitoring } from '../services/connectivityService';
 import { initFailover } from '../services/failoverService';
 import { initScrobbleService } from '../services/scrobbleService';
+import { initExternalSource } from '../services/externalRequestService';
 import { initSslTrustStore, syncProxyUpstreams, trustCertificateForHost } from '../services/sslTrustService';
 import { runAutoBackupIfNeeded } from '../services/backupService';
 import { startAutoOffline, stopAutoOffline } from '../services/autoOfflineService';
@@ -564,6 +565,7 @@ export default function RootLayout() {
       if (startupBlocked) return;
 
       initScrobbleService();
+      initExternalSource();
       initFailover();
       // (iOS) bring up the streaming proxy for AVPlayer if the active server is
       // a trusted self-signed host. No-op on Android.
@@ -750,6 +752,26 @@ export default function RootLayout() {
         />
         <Stack.Screen
           name="artist/[id]"
+          options={{
+            title: '',
+            headerBackTitle: i18n.t('back'),
+            headerTransparent: true,
+            headerStyle: { backgroundColor: 'transparent' },
+            contentStyle: { backgroundColor: 'transparent' },
+          }}
+        />
+        <Stack.Screen
+          name="external-album/[id]"
+          options={{
+            title: '',
+            headerBackTitle: i18n.t('back'),
+            headerTransparent: true,
+            headerStyle: { backgroundColor: 'transparent' },
+            contentStyle: { backgroundColor: 'transparent' },
+          }}
+        />
+        <Stack.Screen
+          name="external-artist/[id]"
           options={{
             title: '',
             headerBackTitle: i18n.t('back'),

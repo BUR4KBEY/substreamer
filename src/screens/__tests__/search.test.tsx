@@ -15,7 +15,20 @@ jest.mock('../../hooks/useTheme', () => ({
   }),
 }));
 
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
+const mockOpenAlbum = jest.fn();
+jest.mock('../../components/ExternalRows', () => {
+  const { Text } = require('react-native');
+  const React = require('react');
+  return {
+    ExternalTrackRow: ({ track }: { track: { id: string } }) =>
+      React.createElement(Text, { testID: `ext-track:${track.id}` }, track.id),
+    ExternalEntityRow: ({ title, onPress }: { title: string; onPress: () => void }) =>
+      React.createElement(Text, { testID: `ext-entity:${title}`, onPress }, title),
+    useOpenExternalAlbum: () => mockOpenAlbum,
+  };
+});
 jest.mock('expo-router/react-navigation', () => ({ useIsFocused: () => true }));
 jest.mock('../../services/musicCacheService', () => ({ getLocalTrackUri: () => null }));
 jest.mock('../../services/playerService', () => ({ playTrack: jest.fn() }));
@@ -46,6 +59,9 @@ import { filterBarStore } from '../../store/filterBarStore';
 import { layoutPreferencesStore } from '../../store/layoutPreferencesStore';
 import { musicCacheStore } from '../../store/musicCacheStore';
 import { searchStore } from '../../store/searchStore';
+import { externalSourceStore } from '../../store/externalSourceStore';
+import { offlineModeStore } from '../../store/offlineModeStore';
+import { recentSearchStore } from '../../store/recentSearchStore';
 import { SearchScreen } from '../search';
 
 const artist = (id: string): ArtistID3 => ({ id, name: `Artist ${id}`, albumCount: 1 });
@@ -293,5 +309,73 @@ describe('SearchScreen — "no results" vs "filtered away"', () => {
     act(() => filterBarStore.setState({ favoritesOnly: false }));
     expect(r.queryByText('Nothing matches your filters')).toBeNull();
     expect(rowIds(r)).toEqual(expect.arrayContaining(['artist:ar1', 'album:al1']));
+  });
+});
+
+describe('SearchScreen — external source section', () => {
+  const external = {
+    tracks: [{ id: 't1', title: 'Ext Song', artist: 'A' }],
+    albums: [{ id: 'xa1', title: 'Ext Album', artist: 'A' }],
+    artists: [{ id: 'xr1', name: 'Ext Artist' }],
+  };
+
+  beforeEach(() => {
+    externalSourceStore.setState({ baseUrl: 'https://ext.example.com', source: { name: 'Src', features: ['search'] } });
+  });
+
+  it('renders the external results in their own sections after the library', () => {
+    // Library empty so the virtualized list's first render window holds the external rows.
+    searchStore.setState({
+      results: { artists: [], albums: [], songs: [] },
+      externalResults: external,
+      externalLoading: false,
+    });
+    const r = render(<SearchScreen />);
+    expect(r.getByText('Songs from Src')).toBeTruthy();
+    expect(r.getByText('Albums from Src')).toBeTruthy();
+    expect(r.getByText('Artists from Src')).toBeTruthy();
+    expect(r.getByTestId('ext-track:t1')).toBeTruthy();
+    act(() => r.getByTestId('ext-entity:Ext Album').props.onPress());
+    expect(mockOpenAlbum).toHaveBeenCalledWith(external.albums[0]);
+    act(() => r.getByTestId('ext-entity:Ext Artist').props.onPress());
+    expect(mockPush).toHaveBeenCalledWith('/external-artist/xr1');
+  });
+
+  it('hides them under the Downloaded or Favourites chip', () => {
+    searchStore.setState({ externalResults: external });
+    filterBarStore.setState({ favoritesOnly: true });
+    const r = render(<SearchScreen />);
+    expect(r.queryByTestId('ext-track:t1')).toBeNull();
+  });
+
+  it('shows a footer while the external source is still answering', () => {
+    searchStore.setState({ externalResults: null, externalLoading: true });
+    const r = render(<SearchScreen />);
+    expect(r.getByText('Searching Src…')).toBeTruthy();
+    expect(rowIds(r)).toContain('song:s1');
+  });
+
+  it('an empty query shows the placeholder, offline-aware', () => {
+    const en = require('../../i18n/locales/en.json');
+    searchStore.setState({ query: '' });
+    // Earlier presses recorded searches; with history the screen shows it instead.
+    recentSearchStore.setState({ recentSearches: [] });
+    const r = render(<SearchScreen />);
+    expect(r.getByText(en.searchForMusic)).toBeTruthy();
+    r.unmount();
+    offlineModeStore.setState({ offlineMode: true });
+    const r2 = render(<SearchScreen />);
+    expect(r2.getByText(en.searchDownloadedMusic)).toBeTruthy();
+    offlineModeStore.setState({ offlineMode: false });
+  });
+
+  it('shows the spinner, not "no results", while only the external source is outstanding', () => {
+    searchStore.setState({
+      results: { artists: [], albums: [], songs: [] },
+      externalResults: null,
+      externalLoading: true,
+    });
+    const r = render(<SearchScreen />);
+    expect(r.queryByText('No results found')).toBeNull();
   });
 });

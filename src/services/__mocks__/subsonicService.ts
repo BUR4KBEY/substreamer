@@ -29,6 +29,7 @@ export const ensureCoverArtAuth = jest.fn().mockResolvedValue(undefined);
 export const getCoverArtUrl = jest.fn().mockReturnValue(null);
 export const normalizeServerUrl = jest.fn((url: string) => url.trim().replace(/\/+$/, ''));
 export const getStreamUrl = jest.fn().mockReturnValue(null);
+export const getUrlAuthParams = jest.fn().mockReturnValue(null);
 export const getDownloadStreamUrl = jest.fn().mockReturnValue(null);
 
 export const getRecentlyAddedAlbums = jest.fn().mockResolvedValue([]);
@@ -36,6 +37,7 @@ export const getRecentlyPlayedAlbums = jest.fn().mockResolvedValue([]);
 export const getFrequentlyPlayedAlbums = jest.fn().mockResolvedValue([]);
 export const getRandomAlbums = jest.fn().mockResolvedValue([]);
 export const getAlbum = jest.fn().mockResolvedValue(null);
+export const getSong = jest.fn().mockResolvedValue(null);
 export const getAlbumResult = jest.fn().mockResolvedValue({ status: 'failed' });
 export const getAlbumInfo2 = jest.fn().mockResolvedValue(null);
 export const probeEmptySearch3 = jest.fn().mockResolvedValue(true);

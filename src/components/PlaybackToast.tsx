@@ -42,6 +42,7 @@ export function PlaybackToast() {
   const { t } = useTranslation();
   const status = playbackToastStore((s) => s.status);
   const successLabel = playbackToastStore((s) => s.successLabel);
+  const errorLabel = playbackToastStore((s) => s.errorLabel);
   const hide = playbackToastStore((s) => s.hide);
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -160,7 +161,11 @@ export function PlaybackToast() {
   }));
 
   const label =
-    status === 'success' && successLabel ? successLabel : getLabel(status, t);
+    status === 'success' && successLabel
+      ? successLabel
+      : status === 'error' && errorLabel
+        ? errorLabel
+        : getLabel(status, t);
   const icon = getIcon(status);
 
   return (

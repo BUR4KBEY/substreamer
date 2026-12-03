@@ -71,6 +71,7 @@ import { bumpDetailChanged } from '../db/detailNotifier';
 import { runWithOverlay } from '../store/processingOverlayStore';
 import { canUserShare, supports } from '../services/serverCapabilityService';
 import { setRatingStore } from '../store/setRatingStore';
+import { isExternalTrack } from '../utils/externalIds';
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -635,24 +636,27 @@ export function MoreOptionsSheet() {
   }
 
   const offline = offlineModeStore.getState().offlineMode;
-  const starrable = !offline && isStarrable(entity);
-  const showRating = !offline && isRatable(entity) && (
+  // An external track is not a server song: every action keyed on its Subsonic id is hidden.
+  // Album/artist links and "more by artist" already hide, as it carries no album or artist id.
+  const serverActions = !offline && !(entity.type === 'song' && isExternalTrack(entity.item));
+  const starrable = serverActions && isStarrable(entity);
+  const showRating = serverActions && isRatable(entity) && (
     entity.type === 'song' || supports('albumArtistRating')
   );
   const showArtistLink = !offline && hasArtistLink(entity);
   const showAlbumLink = hasAlbumLink(entity) &&
     (!offline || (entity.type === 'song' && entity.item.albumId != null &&
       entity.item.albumId in musicCacheStore.getState().cachedItems));
-  const showAddToPlaylist = !offline && canAddToPlaylist(entity);
+  const showAddToPlaylist = serverActions && canAddToPlaylist(entity);
   const showAddQueueToPlaylist = !offline && isPlayerSource;
   const showAddToQueue = !isPlayerSource && canAddToQueue(entity);
   // Play Next is song-only, and shows wherever Add to Queue does so both
   // "after current" and "at the end" sit side by side.
   const showPlayNext = !isPlayerSource && entity?.type === 'song';
-  const showPlayMoreLikeThis = !offline && canPlayMoreLikeThis(entity);
+  const showPlayMoreLikeThis = serverActions && canPlayMoreLikeThis(entity);
   const showDetails = hasAlbumDetails(entity);
   const showTrackDetails = hasTrackDetails(entity);
-  const showShare = !offline && canShare(entity) && canUserShare();
+  const showShare = serverActions && canShare(entity) && canUserShare();
   const showDownload = canDownload(entity);
   // Single-song download controls (song rows only).
   // - "Remove Download" when the song is explicitly downloaded (`song:${id}` item) OR
@@ -667,7 +671,7 @@ export function MoreOptionsSheet() {
     (hasSongItem || albumContainsSong);
   const showDownloadSong =
     entity?.type === 'song' &&
-    !offline &&
+    serverActions &&
     songDownloadStatus === 'none';
   const showDelete = !offline && canDeletePlaylist(entity);
   const isVA = entity?.type === 'artist' && isVariousArtists(entity.item.name);

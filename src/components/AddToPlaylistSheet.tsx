@@ -36,6 +36,7 @@ import {
 } from '../store/addToPlaylistStore';
 import { musicCacheStore } from '../store/musicCacheStore';
 import { fetchPlaylistDetail } from '../services/detailFetchService';
+import { requestAddToLibrary } from '../services/externalRequestService';
 import { refreshPlaylistLibrary } from '../services/normalizedLibrarySync';
 import { getDb } from '../store/persistence/db';
 import { listAllPlaylists, playlistBrowseRowToPlaylist } from '../db/repository/playlists';
@@ -57,6 +58,8 @@ async function resolveSongIds(target: AddToPlaylistTarget): Promise<string[] | n
     if (target.songs.length === 0) return null;
     return target.songs.map((s) => s.id);
   }
+  // External tracks are not server songs; their playlist is the source's job (see the sheet).
+  if (target.type === 'external') return null;
   const full = await getAlbum(target.item.id);
   if (!full?.song?.length) return null;
   return full.song.map((s) => s.id);
@@ -66,6 +69,7 @@ async function resolveSongIds(target: AddToPlaylistTarget): Promise<string[] | n
 function getTargetCover(target: AddToPlaylistTarget): CoverSubject | undefined {
   if (target.type === 'song') return { coverArt: target.item.coverArt, albumId: target.item.albumId };
   if (target.type === 'album') return { coverArt: coverArtForAlbum(target.item) };
+  if (target.type === 'external') return { coverArt: target.coverUrl };
   const first = target.songs[0];
   return first ? { coverArt: first.coverArt, albumId: first.albumId } : undefined;
 }
@@ -80,6 +84,7 @@ function getSubtitleText(target: AddToPlaylistTarget, t: (key: string, options?:
     const count = target.songs.length;
     return t('tracksFromQueue', { count });
   }
+  if (target.type === 'external') return `${target.title} — ${target.artist || t('unknownArtist')}`;
   const name = target.item.name ?? t('unknownAlbum');
   const artist = target.item.artist ?? t('unknownArtist');
   return `${name} — ${artist}`;
@@ -191,6 +196,11 @@ export function AddToPlaylistSheet() {
     async (playlist: Playlist) => {
       if (!target) return;
       handleClose();
+      // External: the source adds the tracks to the library, then to this playlist.
+      if (target.type === 'external') {
+        await requestAddToLibrary(target.tracks, playlist.id);
+        return;
+      }
       await runWithOverlay(
         async () => {
           const songIds = await resolveSongIds(target);
@@ -214,6 +224,12 @@ export function AddToPlaylistSheet() {
     },
     [target, handleClose],
   );
+
+  const handleNoPlaylist = useCallback(async () => {
+    if (target?.type !== 'external') return;
+    handleClose();
+    await requestAddToLibrary(target.tracks);
+  }, [target, handleClose]);
 
   const handleCreatePlaylist = useCallback(async () => {
     if (!target || busy) return;
@@ -274,6 +290,7 @@ export function AddToPlaylistSheet() {
   );
 
   const subtitle = target ? getSubtitleText(target, t) : '';
+  const isExternal = target?.type === 'external';
   const cover = target ? getTargetCover(target) : undefined;
 
   return (
@@ -290,7 +307,7 @@ export function AddToPlaylistSheet() {
         )}
         <View style={styles.headerText}>
           <Text style={[styles.title, dynamicStyles.title]} numberOfLines={1}>
-            {t('addToPlaylist')}
+            {isExternal ? t('addToLibrary') : t('addToPlaylist')}
           </Text>
           <Text style={[styles.subtitle, dynamicStyles.subtitle]} numberOfLines={1}>
             {subtitle}
@@ -375,19 +392,36 @@ export function AddToPlaylistSheet() {
                 bounces={false}
                 showsVerticalScrollIndicator={false}
               >
-                {/* New Playlist row */}
-                <Pressable
-                  onPress={handleShowCreate}
-                  style={({ pressed }) => [
-                    styles.playlistRow,
-                    pressed && styles.rowPressed,
-                  ]}
-                >
-                  <Ionicons name="add-circle-outline" size={24} color={colors.primary} />
-                  <Text style={[styles.newPlaylistLabel, dynamicStyles.newPlaylistLabel]}>
-                    {t('newPlaylist')}
-                  </Text>
-                </Pressable>
+                {/* New Playlist row, or "don't add to a playlist" when adding to the library */}
+                {isExternal ? (
+                  // Adding to the library needs no playlist; a new playlist is not offered
+                  // because the server does not return the id of the one it creates.
+                  <Pressable
+                    onPress={handleNoPlaylist}
+                    style={({ pressed }) => [
+                      styles.playlistRow,
+                      pressed && styles.rowPressed,
+                    ]}
+                  >
+                    <Ionicons name="library-outline" size={24} color={colors.primary} />
+                    <Text style={[styles.newPlaylistLabel, dynamicStyles.newPlaylistLabel]}>
+                      {t('dontAddToPlaylist')}
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    onPress={handleShowCreate}
+                    style={({ pressed }) => [
+                      styles.playlistRow,
+                      pressed && styles.rowPressed,
+                    ]}
+                  >
+                    <Ionicons name="add-circle-outline" size={24} color={colors.primary} />
+                    <Text style={[styles.newPlaylistLabel, dynamicStyles.newPlaylistLabel]}>
+                      {t('newPlaylist')}
+                    </Text>
+                  </Pressable>
+                )}
 
                 <View style={[styles.separator, dynamicStyles.separator]} />
 

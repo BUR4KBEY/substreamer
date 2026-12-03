@@ -16,6 +16,7 @@ import { getDb } from '../store/persistence/db';
 import { getAlbumDetail, getPlaylistDetail } from '../db/repository/details';
 import { processingOverlayStore } from '../store/processingOverlayStore';
 import { shuffleArray } from '../utils/arrayHelpers';
+import { isExternalId, isExternalTrack } from '../utils/externalIds';
 import {
   deleteCachedItem as deleteCachedItemService,
   enqueueSongDownload as enqueueSongDownloadService,
@@ -62,6 +63,8 @@ export async function toggleStar(
   type: StarrableType,
   id: string,
 ): Promise<boolean> {
+  // External tracks have no Subsonic id to star.
+  if (isExternalId(id)) return false;
   const state = favoritesStore.getState();
 
   const currentlyStarred = (() => {
@@ -471,7 +474,8 @@ export function songItemId(songId: string): string {
  * browser — the service layer handles that short-circuit internally.
  */
 export async function handleDownloadSong(song: Child): Promise<void> {
-  if (!song?.id) return;
+  // Not a server song: there is nothing to download from the server.
+  if (!song?.id || isExternalTrack(song)) return;
   try {
     await enqueueSongDownloadService(song);
     processingOverlayStore.getState().showSuccess(

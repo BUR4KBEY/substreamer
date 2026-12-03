@@ -4,6 +4,7 @@ import { clearAllLyrics, deleteLyrics, loadLyrics, saveLyrics } from './persiste
 
 import { getLyricsForTrack, type LyricsData } from '../services/subsonicService';
 import { withTimeout } from '../utils/withTimeout';
+import { isExternalId } from '../utils/externalIds';
 
 /** Hard budget for a single lyrics fetch (OpenSubsonic + classic fallback). */
 const FETCH_TIMEOUT_MS = 15_000;
@@ -95,6 +96,9 @@ export const lyricsStore = create<LyricsState>()((set, get) => {
     revision: 0,
 
     fetchLyrics: async (trackId, artist, title) => {
+      // An external track has no Subsonic id to look lyrics up by, and its id must not
+      // become a `lyrics` row.
+      if (isExternalId(trackId)) return null;
       const cached = get().entries[trackId];
       if (cached) return cached;
 

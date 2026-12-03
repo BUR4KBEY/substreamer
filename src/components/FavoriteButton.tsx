@@ -7,6 +7,7 @@ import { useIsStarred } from '../hooks/useIsStarred';
 import { useTheme } from '../hooks/useTheme';
 import { toggleStar } from '../services/moreOptionsService';
 import { offlineModeStore } from '../store/offlineModeStore';
+import { isExternalId } from '../utils/externalIds';
 
 export interface FavoriteButtonProps {
   trackId: string;
@@ -15,7 +16,8 @@ export interface FavoriteButtonProps {
   style?: StyleProp<ViewStyle>;
 }
 
-/** Heart toggle for a song. Disabled offline. Shared across all player surfaces. */
+/** Heart toggle for a song. Disabled offline and for an external track (no Subsonic id to
+ *  star). Shared across all player surfaces. */
 export const FavoriteButton = memo(function FavoriteButton({
   trackId,
   size = 24,
@@ -25,6 +27,7 @@ export const FavoriteButton = memo(function FavoriteButton({
   const { colors } = useTheme();
   const starred = useIsStarred('song', trackId);
   const offlineMode = offlineModeStore((s) => s.offlineMode);
+  const disabled = offlineMode || isExternalId(trackId);
 
   const handleToggle = useCallback(() => {
     toggleStar('song', trackId);
@@ -33,14 +36,14 @@ export const FavoriteButton = memo(function FavoriteButton({
   return (
     <Pressable
       onPress={handleToggle}
-      disabled={offlineMode}
+      disabled={disabled}
       hitSlop={8}
       accessibilityRole="button"
       accessibilityLabel={starred ? t('removeFromFavorites') : t('addToFavorites')}
       style={({ pressed }) => [
         style,
-        pressed && !offlineMode && styles.pressed,
-        offlineMode && styles.disabled,
+        pressed && !disabled && styles.pressed,
+        disabled && styles.disabled,
       ]}
     >
       <Ionicons

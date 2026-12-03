@@ -30,8 +30,9 @@ jest.mock('../../store/offlineModeStore', () => ({
   offlineModeStore: { getState: jest.fn(() => mockOfflineMode) },
 }));
 
-import { childToTrack } from '../playerHelpers';
-import { getStreamUrl, type Child } from '../subsonicService';
+import { externalSourceStore } from '../../store/externalSourceStore';
+import { childToTrack, stampQueueFormat } from '../playerHelpers';
+import { getStreamUrl, getUrlAuthParams, type Child } from '../subsonicService';
 
 const RG_KEYS = [
   'replayGainTrackGain',
@@ -110,5 +111,49 @@ describe('childToTrack', () => {
   it('returns null when no stream URL can be built', () => {
     (getStreamUrl as jest.Mock).mockReturnValue(null);
     expect(childToTrack(makeChild())).toBeNull();
+  });
+});
+
+describe('external tracks', () => {
+  const ext = makeChild({ id: 'ext:yt 1', coverArt: 'https://img.example.com/c.jpg' });
+
+  beforeEach(() => {
+    (getUrlAuthParams as jest.Mock).mockReturnValue(new URLSearchParams({ u: 'me', t: 'tok', s: 'salt', v: '1.15.0', c: 'app' }));
+    externalSourceStore.setState({
+      baseUrl: 'https://music.example.com/ext',
+      source: { name: 'Src', features: ['stream'] },
+    });
+  });
+
+  afterEach(() => {
+    externalSourceStore.setState({ baseUrl: null, source: null });
+    (getUrlAuthParams as jest.Mock).mockReturnValue(null);
+  });
+
+  it('streams from the external source with the Subsonic auth params, never the server', () => {
+    const track = childToTrack(ext, 'https://img.example.com/c.jpg')!;
+    expect(track.url).toBe(
+      'https://music.example.com/ext/v1/tracks/yt%201/stream?u=me&t=tok&s=salt&v=1.15.0&c=app',
+    );
+    expect(track.artworkUrl).toBe('https://img.example.com/c.jpg');
+    expect(getStreamUrl).not.toHaveBeenCalledWith('ext:yt 1');
+  });
+
+  it('drops the track when the source is gone, does not stream, or the app is offline', () => {
+    externalSourceStore.setState({ source: { name: 'Src', features: ['search'] } });
+    expect(childToTrack(ext)).toBeNull();
+    externalSourceStore.setState({ baseUrl: null, source: null });
+    expect(childToTrack(ext)).toBeNull();
+    externalSourceStore.setState({
+      baseUrl: 'https://music.example.com/ext',
+      source: { name: 'Src', features: ['stream'] },
+    });
+    mockOfflineMode.offlineMode = true;
+    expect(childToTrack(ext)).toBeNull();
+    mockOfflineMode.offlineMode = false;
+  });
+
+  it('stamps no server format on an external track', () => {
+    expect(stampQueueFormat(ext).suffix).toBe('unknown');
   });
 });

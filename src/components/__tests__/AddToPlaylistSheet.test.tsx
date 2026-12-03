@@ -68,6 +68,10 @@ jest.mock('../../services/subsonicService', () => ({
 jest.mock('../../services/musicCacheService', () => ({ syncCachedItemTracks: jest.fn() }));
 jest.mock('../../services/detailFetchService', () => ({ fetchPlaylistDetail: jest.fn() }));
 jest.mock('../../services/normalizedLibrarySync', () => ({ refreshPlaylistLibrary: jest.fn() }));
+const mockRequestAddToLibrary = jest.fn().mockResolvedValue(true);
+jest.mock('../../services/externalRequestService', () => ({
+  requestAddToLibrary: (...a: unknown[]) => mockRequestAddToLibrary(...a),
+}));
 
 let mockCachedItems: Record<string, unknown> = {};
 jest.mock('../../store/musicCacheStore', () => ({
@@ -123,6 +127,11 @@ const album = {
   artist: 'Album Artist',
   coverArt: 'ca-al1',
 } as unknown as AlbumID3;
+
+// `showQueue` refuses an empty queue, so the sheet's own guard is reached by setting the
+// target directly.
+const showEmptyQueue = () =>
+  addToPlaylistStore.setState({ visible: true, target: { type: 'queue', songs: [] } });
 
 const queueSongs = [
   { id: 'q1', title: 'Q1', albumId: 'al-q1', coverArt: 'ca-q1' },
@@ -268,7 +277,7 @@ describe('header', () => {
   });
 
   it('omits the cover for an empty queue', async () => {
-    act(() => addToPlaylistStore.getState().showQueue([]));
+    act(showEmptyQueue);
     render(<AddToPlaylistSheet />);
     await elapseRevealDelay();
 
@@ -577,7 +586,7 @@ describe('adding to an existing playlist', () => {
     });
 
     it('reports an error for an empty queue', async () => {
-      await openWithPlaylist(() => addToPlaylistStore.getState().showQueue([]));
+      await openWithPlaylist(showEmptyQueue);
       await pickRoadTrip();
 
       expect(mockAddToPlaylist).not.toHaveBeenCalled();
@@ -699,7 +708,7 @@ describe('creating a new playlist', () => {
   });
 
   it('shows an error when the songs cannot be resolved', async () => {
-    await openCreateForm(() => addToPlaylistStore.getState().showQueue([]));
+    await openCreateForm(showEmptyQueue);
     fireEvent.changeText(screen.getByPlaceholderText('Enter playlist name…'), 'Empty');
     await act(async () => {
       fireEvent.press(screen.getByText('Create Playlist'));
@@ -718,5 +727,41 @@ describe('creating a new playlist', () => {
     await elapseRevealDelay();
     await waitFor(() => expect(screen.getByText('New Playlist')).toBeTruthy());
     expect(screen.queryByText('Playlist Name')).toBeNull();
+  });
+});
+
+describe('adding external tracks to the library', () => {
+  const tracks = [{ id: 't1', title: 'Ext', artist: 'A' }];
+  const showExternal = () =>
+    addToPlaylistStore.getState().showExternal({ tracks, title: 'Ext', artist: 'A', coverUrl: 'https://c/1.jpg' });
+
+  async function open() {
+    mockListAllPlaylists.mockResolvedValue([row('p1', 'Road Trip', 2)]);
+    act(showExternal);
+    render(<AddToPlaylistSheet />);
+    await elapseRevealDelay();
+  }
+
+  beforeEach(() => mockRequestAddToLibrary.mockClear());
+
+  it('is titled Add to library, offers no playlist and no New Playlist', async () => {
+    await open();
+    expect(screen.getByText('Add to library')).toBeTruthy();
+    expect(screen.getByText('Ext — A')).toBeTruthy();
+    expect(screen.queryByText('New Playlist')).toBeNull();
+    await act(async () => {
+      fireEvent.press(screen.getByText("Don't add to a playlist"));
+    });
+    expect(mockRequestAddToLibrary).toHaveBeenCalledWith(tracks);
+    expect(addToPlaylistStore.getState().visible).toBe(false);
+  });
+
+  it('requests the tracks into a picked playlist, never through the Subsonic playlist API', async () => {
+    await open();
+    await act(async () => {
+      fireEvent.press(screen.getByText('Road Trip'));
+    });
+    expect(mockRequestAddToLibrary).toHaveBeenCalledWith(tracks, 'p1');
+    expect(mockAddToPlaylist).not.toHaveBeenCalled();
   });
 });

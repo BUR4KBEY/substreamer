@@ -187,6 +187,12 @@ beforeEach(() => {
 });
 
 describe('toggleStar', () => {
+  it('never stars an external track', async () => {
+    await expect(toggleStar('song', 'ext:t1')).resolves.toBe(false);
+    expect(mockSetOverride).not.toHaveBeenCalled();
+    expect(mockStarSong).not.toHaveBeenCalled();
+  });
+
   it('stars an unstarred song', async () => {
     const result = await toggleStar('song', 'song-1');
 
@@ -1025,6 +1031,11 @@ describe('handleDownloadSong', () => {
     await handleDownloadSong({} as any);
     expect(mockEnqueue).not.toHaveBeenCalled();
     expect(mockOverlayShowSuccess).not.toHaveBeenCalled();
+  });
+
+  it('never downloads an external track', async () => {
+    await handleDownloadSong({ id: 'ext:t1', title: 'Ext', isDir: false });
+    expect(mockEnqueue).not.toHaveBeenCalled();
   });
 
   it('enqueues and shows success toast on happy path', async () => {

@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomChrome } from '../components/BottomChrome';
 import { GradientBackground } from '../components/GradientBackground';
 import { AccountCard } from '../components/settings/AccountCard';
+import { ExternalSourceCard } from '../components/settings/ExternalSourceCard';
 import { LibraryScanCard } from '../components/settings/LibraryScanCard';
 import { ServerAddressCard } from '../components/settings/ServerAddressCard';
 import { ServerInformationCard } from '../components/settings/ServerInformationCard';
@@ -30,6 +31,7 @@ export function SettingsServerScreen() {
       >
         <ServerInformationCard />
         <ServerAddressCard />
+        <ExternalSourceCard />
         <LibraryScanCard />
         <AccountCard />
       </ScrollView>

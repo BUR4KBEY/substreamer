@@ -17,7 +17,9 @@ import { resolveEffectiveFormat } from '../utils/effectiveFormat';
 import { resolveDisplayImages } from './imageCacheService';
 import { logImageCache } from './imageCacheLogger';
 import { getLocalTrackUri } from './musicCacheService';
+import { getExternalStreamUrl } from './externalSourceService';
 import { getStreamUrl, type Child } from './subsonicService';
+import { EXTERNAL_ID_PREFIX, isExternalTrack } from '../utils/externalIds';
 
 /** Map our RepeatModeSetting to RNQP's RepeatMode string union. */
 export function mapRepeatMode(mode: RepeatModeSetting): RepeatMode {
@@ -57,6 +59,8 @@ export function mapState(state: PlayerState): PlaybackStatus {
  * otherwise resolve from the current streaming settings.
  */
 export function stampQueueFormat(child: Child): EffectiveFormat {
+  // An external stream's format is the source's business; there is nothing to stamp.
+  if (isExternalTrack(child)) return { suffix: 'unknown', capturedAt: Date.now() };
   const downloadedSong = musicCacheStore.getState().cachedSongs[child.id];
   if (downloadedSong) {
     return {
@@ -95,11 +99,19 @@ export function childToTrack(
   child: Child,
   artworkUrl?: string | null,
 ): TrackItem | null {
-  const localUri = getLocalTrackUri(child.id);
+  // An external track is never downloaded, and its URL is built from the current
+  // credentials every time, so a restored queue never replays stale auth. With the source
+  // removed it gets no URL and drops out of the queue.
+  const external = isExternalTrack(child);
+  const localUri = external ? null : getLocalTrackUri(child.id);
   const offline = offlineModeStore.getState().offlineMode;
   if (!localUri && offline) return null;
 
-  const url = localUri ?? getStreamUrl(child.id);
+  const url =
+    localUri ??
+    (external
+      ? getExternalStreamUrl(child.id.slice(EXTERNAL_ID_PREFIX.length))
+      : getStreamUrl(child.id));
   if (!url) return null;
 
   // Diagnostic: a song the cache store reports as downloaded resolving to a

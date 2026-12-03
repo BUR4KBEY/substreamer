@@ -55,6 +55,7 @@ import { layoutPreferencesStore } from '../store/layoutPreferencesStore';
 import { offlineModeStore } from '../store/offlineModeStore';
 
 import { absoluteFill } from '../utils/styles';
+import { isPlainImageUrl } from '../utils/externalIds';
 
 /* ------------------------------------------------------------------ */
 /*  Constants                                                          */
@@ -127,18 +128,21 @@ export const CachedImage = memo(function CachedImage({
   placeholderColor,
   resizeMode,
 }: CachedImageProps) {
-  // Sentinel cover ids resolve to bundled assets — the cache service
-  // never sees them. Map the id to `undefined` so the rest of the
-  // component never tries to cache or report on them.
+  // Sentinel cover ids resolve to bundled assets, and an external source's
+  // cover is a plain URL — the cache service never sees either. Map the id to
+  // `undefined` so the rest of the component never tries to cache or report on them.
   const isSentinel =
     rawCoverArtId === STARRED_COVER_ART_ID ||
     rawCoverArtId === VARIOUS_ARTISTS_COVER_ART_ID;
-  const coverArtId = isSentinel ? undefined : rawCoverArtId;
-  const fallbackUri = isSentinel
-    ? rawCoverArtId === STARRED_COVER_ART_ID
-      ? STARRED_COVER_URI
-      : VARIOUS_ARTISTS_COVER_URI
-    : rawFallbackUri;
+  const isUrl = isPlainImageUrl(rawCoverArtId);
+  const coverArtId = isSentinel || isUrl ? undefined : rawCoverArtId;
+  const fallbackUri = isUrl
+    ? rawCoverArtId
+    : isSentinel
+      ? rawCoverArtId === STARRED_COVER_ART_ID
+        ? STARRED_COVER_URI
+        : VARIOUS_ARTISTS_COVER_URI
+      : rawFallbackUri;
 
   // Re-resolve token. Bumped by the cache-update subscription (a fresh on-disk
   // variant OR a failedRemoteIds flip) and by onError, to re-run the async

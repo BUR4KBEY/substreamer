@@ -83,6 +83,15 @@ describe('addCompletedScrobble', () => {
     expect(pending.time).toBeGreaterThan(0);
   });
 
+  it('skips an external track entirely: no pending scrobble, no play stats, no server call', async () => {
+    const mockScrobble = jest.fn().mockResolvedValue(undefined);
+    mockGetApi.mockReturnValue({ scrobble: mockScrobble });
+    await addCompletedScrobble({ id: 'ext:yt1', title: 'Song', artist: 'A', isDir: false });
+    expect(pendingScrobbleStore.getState().pendingScrobbles).toHaveLength(0);
+    expect(mockApplyLocalPlay).not.toHaveBeenCalled();
+    expect(mockScrobble).not.toHaveBeenCalled();
+  });
+
   describe('eager local play stats update', () => {
     it('calls applyLocalPlay once with the song for a non-excluded play', () => {
       const song = { id: 's1', title: 'Song', artist: 'A', albumId: 'a1' };
@@ -238,6 +247,13 @@ describe('sendNowPlaying', () => {
     const mockScrobble = jest.fn().mockRejectedValue(new Error('network'));
     mockGetApi.mockReturnValue({ scrobble: mockScrobble });
     await expect(sendNowPlaying({ id: 'track-1', title: 'T', isDir: false } as any)).resolves.toBeUndefined();
+  });
+
+  it('never reports an external track to the server', async () => {
+    const mockScrobble = jest.fn().mockResolvedValue(undefined);
+    mockGetApi.mockReturnValue({ scrobble: mockScrobble });
+    await sendNowPlaying({ id: 'ext:yt1', title: 'T', isDir: false });
+    expect(mockScrobble).not.toHaveBeenCalled();
   });
 });
 
