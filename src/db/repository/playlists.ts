@@ -1,5 +1,4 @@
 import { shouldBlockLibraryWrites } from '../../services/navidromeReid/reidMarker';
-import { normalize } from '../../services/searchMatch';
 /** Playlists repository: bulk upsert (row + allowed users), list, count, by-id,
  *  and the ordered `playlist_songs` membership junction. */
 import type { Playlist } from 'subsonic-api';
@@ -202,18 +201,6 @@ export function listPlaylistsBefore(
 }
 
 export const countPlaylists = (db: InternalDb): Promise<number> => countRows(db, 'playlists');
-
-/** Playlists whose name contains `query` (case/accent-insensitive via `norm_name`),
- *  A–Z. Unpaged, like `listAllPlaylists`: the result is bounded by the playlist count.
- *  `normalize` strips `%`/`_`, so the LIKE pattern needs no escaping. */
-export function searchPlaylists(db: InternalDb, query: string): Promise<PlaylistListRow[]> {
-  const q = normalize(query);
-  if (!q) return Promise.resolve([]);
-  return db.getAllAsync<PlaylistListRow>(
-    `SELECT ${PLAYLIST_LIST_COLS} FROM playlists WHERE norm_name LIKE ? ORDER BY sort_title, "id"`,
-    [`%${q}%`],
-  );
-}
 
 /** Every playlist id — enumeration for callers such as the full-library download. */
 export const listPlaylistIds = (db: InternalDb): Promise<string[]> =>

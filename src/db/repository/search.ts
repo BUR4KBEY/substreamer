@@ -1,6 +1,6 @@
 /**
  * Tiered candidate generation for local fuzzy search over the normalized
- * `songs`/`albums`/`artists` tables (which carry `norm_*`/`dmeta_*` columns) — the sole
+ * `songs`/`albums`/`artists`/`playlists` tables (which carry `norm_*`/`dmeta_*` columns) — the sole
  * search-candidate source. Casts a wide, per-tier-capped net (exact → prefix → infix on
  * `norm_*` → phonetic on `dmeta_*`), deduped in tier-priority order. Returns the same
  * projected rows the list reads return (children hydrated once over the deduped set);
@@ -10,7 +10,16 @@
 import type { InternalDb } from '../client';
 import { ALBUM_LIST_COLS, hydrateAlbumRows, type AlbumListRow } from './albums';
 import { ARTIST_LIST_COLS, hydrateArtistRows, type ArtistListRow } from './artists';
+import { PLAYLIST_LIST_COLS, type PlaylistListRow } from './playlists';
 import { SONG_LIST_COLS, hydrateSongRows, type SongListRow } from './songs';
+
+/** The shape every per-entity candidate read below shares. */
+export type CandidateFetch<R> = (
+  db: InternalDb,
+  norm: string,
+  tokens: readonly string[],
+  dmetaTokens: readonly string[],
+) => Promise<R[]>;
 
 // Per-tier row caps: exact is near-unique; looser tiers bounded so a one-letter
 // token can't drag the whole library into JS.
@@ -146,6 +155,27 @@ export const searchArtists = (
       normCols: ['norm_name'],
       dmetaCols: ['dmeta_name'],
       hydrate: hydrateArtistRows,
+    },
+    norm,
+    tokens,
+    dmetaTokens,
+  );
+
+export const searchPlaylists = (
+  db: InternalDb,
+  norm: string,
+  tokens: readonly string[],
+  dmetaTokens: readonly string[],
+): Promise<PlaylistListRow[]> =>
+  candidates<PlaylistListRow>(
+    db,
+    {
+      table: 'playlists',
+      columns: PLAYLIST_LIST_COLS,
+      exactCol: 'norm_name',
+      normCols: ['norm_name'],
+      dmetaCols: ['dmeta_name'],
+      hydrate: async () => {},
     },
     norm,
     tokens,

@@ -45,7 +45,6 @@ import {
   listPlaylistsBefore,
   playlistCursorOf,
   playlistListRowToPlaylist,
-  searchPlaylists,
   setPlaylistSongs,
   upsertPlaylists,
 } from '../playlists';
@@ -63,7 +62,13 @@ import {
 } from '../songs';
 import { bulkUpsert, keysetPageBefore } from '../core';
 import { getAlbumDetail } from '../details';
-import { searchAlbums, searchArtists, searchSongs } from '../search';
+import {
+  searchAlbums,
+  searchArtists,
+  searchPlaylists as searchPlaylistCandidates,
+  searchSongs,
+} from '../search';
+import { metaphoneKey, normalize, tokenize } from '../../../services/searchMatch';
 
 const db = () => getDb()!;
 
@@ -621,19 +626,20 @@ describe('playlists repository', () => {
     expect(pl.changed).toBeUndefined();
   });
 
-  it('searches names case- and accent-insensitively, A–Z, with LIKE wildcards inert', async () => {
+  it('finds fuzzy name candidates: prefix and infix on norm_name, typos via dmeta_name', async () => {
     await upsertPlaylists(db(), [
-      playlist('p3', 'The Cafe Sessions'), // article-stripped: "cafe sessions"
+      playlist('p3', 'The Cafe Sessions'),
       playlist('p1', 'Café Del Mar'),
       playlist('p2', 'Road Trip'),
-      playlist('p4', '100% Hits'),
     ]);
-    expect((await searchPlaylists(db(), 'CAFE')).map((r) => r.id)).toEqual(['p1', 'p3']);
-    expect((await searchPlaylists(db(), 'rip')).map((r) => r.id)).toEqual(['p2']);
-    // `%` / `_` normalize away, so they can never act as wildcards.
-    expect((await searchPlaylists(db(), '100%')).map((r) => r.id)).toEqual(['p4']);
-    expect(await searchPlaylists(db(), '_')).toEqual([]);
-    expect(await searchPlaylists(db(), '   ')).toEqual([]);
+    const ids = async (q: string): Promise<string[]> =>
+      (await searchPlaylistCandidates(db(), normalize(q), tokenize(q), [metaphoneKey(q)]))
+        .map((r) => r.id)
+        .sort();
+    expect(await ids('CAFE')).toEqual(['p1', 'p3']);
+    // No shared letters run, only the phonetic key ("raod" and "road" both encode RT).
+    expect(await ids('raod')).toEqual(['p2']);
+    expect(await searchPlaylistCandidates(db(), '', [], [])).toEqual([]);
   });
 
   it('pages backward and prunes/deletes', async () => {

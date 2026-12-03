@@ -10,6 +10,7 @@ import { SegmentControl } from '../components/SegmentControl';
 import { StarredAlbumList } from '../components/StarredAlbumList';
 import { StarredArtistList } from '../components/StarredArtistList';
 import { StarredSongList } from '../components/StarredSongList';
+import { useListFilterQuery } from '../hooks/useListFilterQuery';
 import { useTheme } from '../hooks/useTheme';
 import { shuffleArray } from '../utils/arrayHelpers';
 import { formatCompactDuration } from '../utils/formatters';
@@ -24,6 +25,7 @@ import { listAllStarredSongs, starredItemOf, starredSongTotals } from '../db/rep
 import { isItemDownloaded } from '../db/repository/downloads';
 import { getDb } from '../store/persistence/db';
 import { filterBarStore } from '../store/filterBarStore';
+import { listFilterStore } from '../store/listFilterStore';
 import { offlineModeStore } from '../store/offlineModeStore';
 import {
   layoutPreferencesStore,
@@ -51,6 +53,11 @@ export function FavoritesScreen() {
   const isFocused = useIsFocused();
   const headerHeight = searchStore((s) => s.headerHeight);
   const [activeSegment, setActiveSegment] = useState<FavoritesSegment>('songs');
+  // The header names the segment it filters.
+  useEffect(() => {
+    listFilterStore.getState().setSegment('favorites', activeSegment);
+  }, [activeSegment]);
+  const query = useListFilterQuery('favorites');
 
   const segments = useMemo(
     () => SEGMENT_KEYS.map((s) => ({ key: s.key, label: t(s.labelKey) })),
@@ -334,11 +341,12 @@ export function FavoritesScreen() {
               error={error}
               onRefresh={handleRefresh}
               refreshing={refreshing}
-              emptyMessage={songsEmptyMessage}
-              emptySubtitle={songsEmptySubtitle}
+              emptyMessage={query ? t('noMatchesForFilters') : songsEmptyMessage}
+              emptySubtitle={query ? t('tryAdjustingFilters') : songsEmptySubtitle}
               emptyIcon={songsEmptyIcon}
               contentInsetTop={contentInsetTop}
               listHeaderExtra={songsActionBar}
+              query={query}
             />
           )
         )}
@@ -351,13 +359,15 @@ export function FavoritesScreen() {
             error={error}
             onRefresh={handleRefresh}
             refreshing={refreshing}
-            // Same rule as the songs segment: with the Downloaded chip on, an empty list
-            // means the filter emptied it, not that nothing is starred. (Artists take no
-            // filter copy — Downloaded replaces that segment outright, below.)
-            emptyMessage={downloadedOnly ? t('noMatchesForFilters') : t('noFavoriteAlbumsYet')}
-            emptySubtitle={downloadedOnly ? t('tryAdjustingFilters') : t('starAlbumsHint')}
+            // Same rule as the songs segment: with the Downloaded chip or a header filter
+            // on, an empty list means the filter emptied it, not that nothing is starred.
+            emptyMessage={
+              downloadedOnly || query ? t('noMatchesForFilters') : t('noFavoriteAlbumsYet')
+            }
+            emptySubtitle={downloadedOnly || query ? t('tryAdjustingFilters') : t('starAlbumsHint')}
             emptyIcon="heart-outline"
             contentInsetTop={contentInsetTop}
+            query={query}
           />
         )}
         {activeSegment === 'artists' && (
@@ -380,10 +390,11 @@ export function FavoritesScreen() {
               error={error}
               onRefresh={handleRefresh}
               refreshing={refreshing}
-              emptyMessage={t('noFavoriteArtistsYet')}
-              emptySubtitle={t('starArtistsHint')}
+              emptyMessage={query ? t('noMatchesForFilters') : t('noFavoriteArtistsYet')}
+              emptySubtitle={query ? t('tryAdjustingFilters') : t('starArtistsHint')}
               emptyIcon="heart-outline"
               contentInsetTop={contentInsetTop}
+              query={query}
             />
           )
         )}

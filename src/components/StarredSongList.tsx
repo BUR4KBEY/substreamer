@@ -5,7 +5,9 @@ import { favoritesStore } from '../store/favoritesStore';
 import { musicCacheStore } from '../store/musicCacheStore';
 import { listAllStarredSongs, starredItemOf, starredSongsPage } from '../db/repository/favorites';
 import { useKeysetList } from '../hooks/useKeysetList';
+import { useLoadedRows } from '../hooks/useLoadedRows';
 import { playTrack } from '../services/playerService';
+import { rankByRelevance, songFilterFields } from '../services/searchService';
 import type { Cursor } from '../db/repository/core';
 import type { Child } from '../services/subsonicService';
 import { SongListView, songIdentity, type SongLayout } from './SongListView';
@@ -25,6 +27,8 @@ export interface StarredSongListProps {
   emptyIcon?: React.ComponentProps<typeof SongListView>['emptyIcon'];
   contentInsetTop?: number;
   listHeaderExtra?: ReactNode;
+  /** The header filter text: '' pages the list; otherwise the whole set, best match first. */
+  query?: string;
 }
 
 /**
@@ -46,6 +50,7 @@ export function StarredSongList({
   emptyIcon,
   contentInsetTop = 0,
   listHeaderExtra,
+  query = '',
 }: StarredSongListProps) {
   const version = favoritesStore((s) => s.version);
   // `revision` is the download tables' change signal. This list reads download state
@@ -81,6 +86,13 @@ export function StarredSongList({
     reload();
   }, [changeKey, reload]);
 
+  const searched = useLoadedRows(async () => {
+    const db = getDb();
+    if (!query || !db) return [];
+    const all = await listAllStarredSongs(db, { downloadedOnly, includePartial });
+    return rankByRelevance(all.map(starredItemOf), query, songFilterFields);
+  }, `${query}:${downloadedOnly}:${includePartial}:${changeKey}`);
+
   // Tapping a track queues the WHOLE favourites list — the loaded keyset window is not
   // the queue. Fetched at press time, O(favourites).
   const handleSongPress = useCallback(
@@ -103,19 +115,19 @@ export function StarredSongList({
 
   return (
     <SongListView
-      items={rows}
+      items={query ? searched.rows : rows}
       toSong={songIdentity}
       layout={layout}
-      loading={initialLoading || loading}
+      loading={(query ? searched.loading : initialLoading) || loading}
       error={error}
       onRefresh={onRefresh}
       refreshing={refreshing}
-      onEndReached={loadMore}
+      onEndReached={query ? undefined : loadMore}
       onSongPress={handleSongPress}
       emptyMessage={emptyMessage}
       emptySubtitle={emptySubtitle}
       emptyIcon={emptyIcon}
-      scrollToTopTrigger={`${downloadedOnly}`}
+      scrollToTopTrigger={`${downloadedOnly}:${query}`}
       contentInsetTop={contentInsetTop}
       listHeaderExtra={listHeaderExtra}
     />

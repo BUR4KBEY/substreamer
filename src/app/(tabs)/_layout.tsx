@@ -13,6 +13,7 @@ import { GradientBackground } from '../../components/GradientBackground';
 import { SearchableHeader } from '../../components/SearchableHeader';
 import { SearchResultsOverlay } from '../../components/SearchResultsOverlay';
 import { useTheme } from '../../hooks/useTheme';
+import { listFilterScopeOf } from '../../store/listFilterStore';
 import { searchStore } from '../../store/searchStore';
 
 export default function TabLayout() {
@@ -33,9 +34,14 @@ export default function TabLayout() {
     <GradientBackground>
       <Tabs
         tabBar={renderTabBar}
-        screenListeners={{
+        screenListeners={({ route }) => ({
           tabPress: () => Keyboard.dismiss(),
-        }}
+          // The bar filters the list on these tabs, so a global results popup left open
+          // from another tab must not stay over them.
+          focus: () => {
+            if (listFilterScopeOf(route.name)) searchStore.getState().hideOverlay();
+          },
+        })}
         screenOptions={{
           header: (props) => (
             <View onLayout={(e) => searchStore.getState().setHeaderHeight(e.nativeEvent.layout.height)}>

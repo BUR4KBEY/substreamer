@@ -24,11 +24,10 @@ jest.mock('../../components/PlaylistListView', () => ({
 jest.mock('../../services/normalizedLibrarySync', () => ({ refreshPlaylistLibrary: jest.fn() }));
 
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, render, waitFor } from '@testing-library/react-native';
 
 import { ensureNormalizedSchema } from '../../db/createNormalizedTables';
 import { upsertPlaylists } from '../../db/repository/playlists';
-import i18n from '../../i18n/i18n';
 import { getDb } from '../../store/persistence/db';
 import { upsertCachedItem } from '../../store/persistence/musicCacheTables';
 import { musicCacheStore } from '../../store/musicCacheStore';
@@ -226,11 +225,7 @@ describe('PlaylistListScreen — the downloaded filter is name-ordered', () => {
   });
 });
 
-describe('PlaylistListScreen — search field', () => {
-  const type = (text: string): void => {
-    fireEvent.changeText(screen.getByPlaceholderText(i18n.t('searchPlaylists')), text);
-  };
-
+describe('PlaylistListScreen — header filter query', () => {
   beforeEach(async () => {
     db().runSync('DELETE FROM playlists');
     syncStatusStore.setState({ playlistLibraryLastFetchedAt: 1, playlistLibraryLoading: false });
@@ -240,31 +235,34 @@ describe('PlaylistListScreen — search field', () => {
     ]);
   });
 
-  it('narrows the library list by name, accent-insensitively, and restores it on clear', async () => {
-    render(<PlaylistListScreen />);
+  it('narrows the library list fuzzily, and restores it when the query clears', async () => {
+    const { rerender } = render(<PlaylistListScreen />);
     await waitFor(() => expect(latest().items.map((p) => p.id)).toEqual(['p1', 'p2']));
 
-    type('cafe');
+    rerender(<PlaylistListScreen query="cafe" />);
     await waitFor(() => expect(latest().items.map((p) => p.id)).toEqual(['p1']));
 
-    type('');
+    // A typo still finds it.
+    rerender(<PlaylistListScreen query="raod trip" />);
+    await waitFor(() => expect(latest().items.map((p) => p.id)).toEqual(['p2']));
+
+    rerender(<PlaylistListScreen />);
     await waitFor(() => expect(latest().items.map((p) => p.id)).toEqual(['p1', 'p2']));
   });
 
-  it('says the search found nothing, not that the library is empty', async () => {
-    render(<PlaylistListScreen />);
-    type('zzz');
+  it('says the filter emptied the list, not that the library is empty', async () => {
+    render(<PlaylistListScreen query="zzzz" />);
     await waitFor(() => expect(latest()).toMatchObject({ items: [], loading: false }));
-    expect(latest().emptyMessage).toBe('No playlists match your search');
+    expect(latest().emptyMessage).toBe('Nothing matches your filters');
   });
 
   it('narrows the downloaded list too', async () => {
-    seedDownloadedPlaylist('pl1');
-    seedDownloadedPlaylist('pl2');
-    render(<PlaylistListScreen downloadedOnly />);
+    seedDownloadedPlaylist('jazz');
+    seedDownloadedPlaylist('rock');
+    const { rerender } = render(<PlaylistListScreen downloadedOnly />);
     await waitFor(() => expect(latest().items).toHaveLength(2));
 
-    type('PLAYLIST PL2');
-    await waitFor(() => expect(latest().items.map((p) => p.id)).toEqual(['pl2']));
+    rerender(<PlaylistListScreen downloadedOnly query="rok" />);
+    await waitFor(() => expect(latest().items.map((p) => p.id)).toEqual(['rock']));
   });
 });

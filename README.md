@@ -29,7 +29,7 @@ Everything here is on `release` and not on upstream `master`
 | Change | Status upstream |
 | --- | --- |
 | Navidrome play history import (see below) | Fork only |
-| Search playlists by name in Library > Playlists, and search the tracks inside a playlist (see below) | Fork only |
+| The top search bar filters the list on screen in Library and Favorites, and a search inside each playlist (see below) | Fork only |
 | Resume the last queue when a media button (Bluetooth, One UI "Play last song", Waze) starts the app from cold, instead of an ANR | Open upstream as [#348](https://github.com/ghenry22/substreamer/pull/348) |
 | Register as a music app, so system music shortcuts (One UI's play-music button) can open it | Open upstream as [#349](https://github.com/ghenry22/substreamer/pull/349) |
 | Separate app id `com.ghenry22.substream2.fork`, named "Substreamer Fork" | Fork only |
@@ -63,17 +63,24 @@ Known limits:
 
 Endpoint, auth and paging details: [SERVERS.md](SERVERS.md#navidrome-play-history).
 
-### Playlist search
+### Search
 
-- **Library > Playlists:** a "Search playlists" field under the segment buttons narrows the list
-  by name as you type. Case and accents don't matter ("cafe" finds "Café Del Mar"). It also
-  narrows the Downloaded list, so it works offline.
+The top search bar does different things depending on the tab:
+
+- **Home and Search:** searches your whole library, as upstream does.
+- **Library and Favorites:** filters the list on screen instead. The bar says what it filters
+  ("Filter albums", "Filter songs" and so on) and follows the selected segment. The text stays
+  when you switch segments, and each tab keeps its own text, separate from Home's search.
+  - Songs and albums match on title and artist; artists and playlists on name.
+  - It combines with the Downloaded and Favorites buttons, so it works offline too.
+  - While the bar has text, matches are listed best first and the A–Z scroller is hidden.
 - **Inside a playlist:** a "Search in playlist" field at the top narrows the tracks by title,
   artist or album. While it has text, the cover and playlist info are hidden so the matches stay
-  above the keyboard.
-- Tapping a match plays it as part of the whole playlist, so playback carries on through the
-  rest of the playlist. Play and Shuffle always use the whole playlist.
-- The in-playlist field is hidden while editing a playlist.
+  above the keyboard. Tapping a match plays it as part of the whole playlist, and Play and
+  Shuffle always use the whole playlist. The field is hidden while editing a playlist.
+
+Matching ignores case and accents ("cafe" finds "Café Del Mar"), finds text inside a word, and
+tolerates typos ("raod trip" finds "Road Trip").
 
 ## Download and updates with ObtainX
 

@@ -11,7 +11,13 @@ import { offlineModeStore } from '../store/offlineModeStore';
 import { syncStatusStore } from '../store/syncStatusStore';
 import { connectivityStore } from '../store/connectivityStore';
 import { getDb } from '../store/persistence/db';
-import { hasLocalCorpus, searchAlbums, searchArtists, searchSongs } from '../db/repository/search';
+import {
+  hasLocalCorpus,
+  searchAlbums,
+  searchArtists,
+  searchSongs,
+  type CandidateFetch,
+} from '../db/repository/search';
 import { albumListRowToAlbumID3, listAlbumsByIds } from '../db/repository/albums';
 import { artistListRowToArtistID3 } from '../db/repository/artists';
 import { songListRowToChild } from '../db/repository/songs';
@@ -143,6 +149,59 @@ function relevance(query: string, name: string, artist?: string | null): number 
 }
 
 /**
+ * Filter + rank for a list. Keeps an item when a field contains the query or matches it
+ * fuzzily with confidence (typos, transpositions), best first, ties in list order. The
+ * weak fuzzy band global search keeps (REJECT..CONFIDENT) is dropped: global search caps
+ * its results, a list filter shows every hit, so that band would be noise. A blank query
+ * returns `items` unchanged.
+ */
+export function rankByRelevance<T>(
+  items: T[],
+  query: string,
+  fieldsOf: (item: T) => readonly (string | null | undefined)[],
+): T[] {
+  const q = normalize(query);
+  if (!q) return items;
+  const score = (f: string | null | undefined): number =>
+    f ? Math.max(scoreField(query, f).score, normalize(f).includes(q) ? CONFIDENT : 0) : 0;
+  return items
+    .map((item, i) => ({ item, i, s: Math.max(0, ...fieldsOf(item).map(score)) }))
+    .filter((x) => x.s >= CONFIDENT)
+    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .map((x) => x.item);
+}
+
+/** What a list filter matches a song or an album on: the fields the candidate SQL
+ *  indexes (`norm_title`/`norm_name` and `norm_artist`), so every list agrees. */
+export const songFilterFields = (s: Child): readonly (string | undefined)[] => [s.title, s.artist];
+export const albumFilterFields = (a: AlbumID3): readonly (string | undefined)[] => [a.name, a.artist];
+
+/** The normalized query, its tokens, and the phonetic codes the candidate SQL reads.
+ *  Phonetic is gated to tokens of 4+ chars (short tokens over-collide) and to non-empty
+ *  codes (non-Latin encodes to '' and is never a phonetic candidate). */
+function queryTerms(query: string): { norm: string; tokens: string[]; dmetaTokens: string[] } {
+  const norm = normalize(query);
+  const tokens = tokenize(norm);
+  const dmetaTokens = tokens
+    .filter((t) => t.length >= 4)
+    .map((t) => metaphoneKey(t))
+    .filter((k) => k.length > 0);
+  return { norm, tokens, dmetaTokens };
+}
+
+/** One entity's library rows matching `query`: tiered SQL candidates, then ranked. */
+export async function searchLibraryRows<R extends { id: string }>(
+  query: string,
+  fetch: CandidateFetch<R>,
+  fieldsOf: (row: R) => readonly (string | null | undefined)[],
+): Promise<R[]> {
+  const { norm, tokens, dmetaTokens } = queryTerms(query);
+  const db = getDb();
+  if (!norm || !db) return [];
+  return rankByRelevance(await fetch(db, norm, tokens, dmetaTokens), query, fieldsOf);
+}
+
+/**
  * Local fuzzy search over the ENTIRE synced library (the normalized `songs` +
  * `albums` tables) via candidate SQL + JS re-rank. Distinct from
  * `performOfflineSearch`, which scans only the downloaded set held in memory.
@@ -154,17 +213,10 @@ export async function searchFullLibraryScored(
   query: string,
   shouldAbort?: () => boolean,
 ): Promise<{ results: SearchResults; topScore: number }> {
-  const norm = normalize(query);
+  const { norm, tokens, dmetaTokens } = queryTerms(query);
   if (!norm) return { results: EMPTY_RESULTS, topScore: 0 };
   const db = getDb();
   if (!db) return { results: EMPTY_RESULTS, topScore: 0 };
-  const tokens = tokenize(norm);
-  // Phonetic tier is gated to tokens ≥4 chars (short tokens over-collide) and
-  // to non-empty codes (non-Latin encodes to '' — never a phonetic candidate).
-  const dmetaTokens = tokens
-    .filter((t) => t.length >= 4)
-    .map((t) => metaphoneKey(t))
-    .filter((k) => k.length > 0);
 
   // Tiered candidate generation over the normalized tables (norm_*/dmeta_* columns),
   // then the JS precision re-rank below.

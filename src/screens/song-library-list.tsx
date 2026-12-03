@@ -4,8 +4,10 @@ import { useTranslation } from 'react-i18next';
 
 import { SongListView, type SongLayout } from '../components/SongListView';
 import { useDownloadedSongs } from '../hooks/useDownloadedSongs';
+import { useLoadedRows } from '../hooks/useLoadedRows';
 import { onPullToRefresh } from '../services/dataSyncService';
 import { playTrack } from '../services/playerService';
+import { rankByRelevance, searchLibraryRows, songFilterFields } from '../services/searchService';
 import {
   listSongs,
   listSongsBefore,
@@ -14,6 +16,7 @@ import {
   type SongListRow,
 } from '../db/repository/songs';
 import { type Cursor } from '../db/repository/core';
+import { searchSongs } from '../db/repository/search';
 import {
   downloadedSongRowToChild,
   downloadedSongSortKey,
@@ -235,11 +238,13 @@ function FilteredSongList({
   downloadedOnly,
   favoritesOnly,
   contentInsetTop,
+  query,
 }: {
   layout: SongLayout;
   downloadedOnly: boolean;
   favoritesOnly: boolean;
   contentInsetTop: number;
+  query: string;
 }) {
   const { t } = useTranslation();
   const { rows: downloadedRows, loading } = useDownloadedSongs({
@@ -294,13 +299,25 @@ function FilteredSongList({
     [sortOrder],
   );
 
+  // The header filter narrows the bounded rows in memory, best match first.
+  const shownStarred = useMemo(
+    () => rankByRelevance(starred, query, (e) => songFilterFields(starredItemOf(e))),
+    [starred, query],
+  );
+  const shownDownloaded = useMemo(
+    () =>
+      rankByRelevance(downloadedRows, query, (r) => songFilterFields(downloadedSongRowToChild(r))),
+    [downloadedRows, query],
+  );
+
   const viewProps = {
     layout,
     onRefresh: handleRefresh,
     refreshing,
     onSongPress: handleSongPress,
-    showAlphabetScroller: true,
-    scrollToTopTrigger: `${downloadedOnly}:${favoritesOnly}`,
+    // Matches are in relevance order, where A–Z letters mean nothing.
+    showAlphabetScroller: !query,
+    scrollToTopTrigger: `${downloadedOnly}:${favoritesOnly}:${query}`,
     contentInsetTop,
     // This component only exists under a filter, so an empty result here always means
     // "the filter removed everything" — never "your library is empty". The unfiltered
@@ -314,7 +331,7 @@ function FilteredSongList({
   // flags above depend on.
   return favoritesOnly ? (
     <SongListView
-      items={starred}
+      items={shownStarred}
       toSong={starredItemOf}
       sortKeyOf={starredSortKeyOf}
       loading={starredLoading}
@@ -322,11 +339,54 @@ function FilteredSongList({
     />
   ) : (
     <SongListView
-      items={downloadedRows}
+      items={shownDownloaded}
       toSong={downloadedSongRowToChild}
       sortKeyOf={downloadedSortKeyOf}
       loading={loading}
       {...viewProps}
+    />
+  );
+}
+
+/** The whole song library narrowed by the header filter: fuzzy SQL candidates, ranked. */
+function SearchedSongList({
+  layout,
+  contentInsetTop,
+  query,
+}: {
+  layout: SongLayout;
+  contentInsetTop: number;
+  query: string;
+}) {
+  const { t } = useTranslation();
+  const [refreshTick, setRefreshTick] = useState(0);
+  const { rows, loading } = useLoadedRows(
+    () => searchLibraryRows(query, searchSongs, (r) => songFilterFields(songListRowToChild(r))),
+    `${query}:${refreshTick}`,
+  );
+  const [refreshing, setRefreshing] = useState(false);
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await onPullToRefresh('songs');
+      setRefreshTick((n) => n + 1);
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+  return (
+    <SongListView
+      items={rows}
+      toSong={songListRowToChild}
+      layout={layout}
+      loading={loading}
+      onRefresh={handleRefresh}
+      refreshing={refreshing}
+      onSongPress={handleSongPress}
+      scrollToTopTrigger={`search:${query}`}
+      contentInsetTop={contentInsetTop}
+      emptyMessage={t('noMatchesForFilters')}
+      emptySubtitle={t('tryAdjustingFilters')}
     />
   );
 }
@@ -336,11 +396,14 @@ export function SongLibraryListScreen({
   downloadedOnly = false,
   favoritesOnly = false,
   contentInsetTop = 0,
+  query = '',
 }: {
   layout?: SongLayout;
   downloadedOnly?: boolean;
   favoritesOnly?: boolean;
   contentInsetTop?: number;
+  /** The header filter text; '' shows the whole list. */
+  query?: string;
 }) {
   return (
     <View style={styles.container}>
@@ -350,7 +413,10 @@ export function SongLibraryListScreen({
           downloadedOnly={downloadedOnly}
           favoritesOnly={favoritesOnly}
           contentInsetTop={contentInsetTop}
+          query={query}
         />
+      ) : query ? (
+        <SearchedSongList layout={layout} contentInsetTop={contentInsetTop} query={query} />
       ) : (
         <KeysetSongList layout={layout} contentInsetTop={contentInsetTop} />
       )}

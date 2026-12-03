@@ -30,6 +30,7 @@ import {
   searchLibrary,
   findAlbum,
   findArtistSongs,
+  rankByRelevance,
 } from '../searchService';
 
 const mockSearch3 = search3 as jest.MockedFunction<typeof search3>;
@@ -773,5 +774,34 @@ describe('findArtistSongs (voice artist intent)', () => {
     ] as any);
     const songs = await findArtistSongs('Korn');
     expect(songs.map((s) => s.id)).toEqual(['s1']);
+  });
+});
+
+describe('rankByRelevance (list filters)', () => {
+  const names = ['Low Tide', 'Northern Wind', 'Tidal', 'Seafoam'];
+  const rank = (q: string): string[] => rankByRelevance(names, q, (n) => [n]);
+
+  it('keeps literal and fuzzy matches, best first, and drops the rest', () => {
+    // Prefix "Tidal" outranks the whole-word hit in "Low Tide".
+    expect(rank('tid')).toEqual(['Tidal', 'Low Tide']);
+    expect(rank('northen wind')).toEqual(['Northern Wind']);
+    // Inside a word: no fuzzy tier reaches it, the literal match keeps it.
+    expect(rank('eafo')).toEqual(['Seafoam']);
+    expect(rank('zzzz')).toEqual([]);
+  });
+
+  it('matches any of the fields and keeps ties in list order', () => {
+    const rows = [
+      { id: 'a', title: 'One', artist: 'Aurora Bay' },
+      { id: 'b', title: 'Two', artist: 'Aurora Bay' },
+    ];
+    expect(rankByRelevance(rows, 'aurora', (r) => [r.title, r.artist]).map((r) => r.id)).toEqual([
+      'a',
+      'b',
+    ]);
+  });
+
+  it('returns the list untouched for a blank query', () => {
+    expect(rankByRelevance(names, '  ', (n) => [n])).toBe(names);
   });
 });

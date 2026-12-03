@@ -1,9 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { AlbumListView, type AlbumLayout } from '../components/AlbumListView';
+import { useLoadedRows } from '../hooks/useLoadedRows';
 import { onPullToRefresh } from '../services/dataSyncService';
+import {
+  albumFilterFields,
+  rankByRelevance,
+  searchLibraryRows,
+} from '../services/searchService';
 import {
   albumCursorOf,
   albumListRowToAlbumID3,
@@ -12,6 +18,7 @@ import {
   type AlbumListRow,
 } from '../db/repository/albums';
 import { type Cursor } from '../db/repository/core';
+import { searchAlbums } from '../db/repository/search';
 import { downloadedAlbumSortKey, listDownloadedAlbums } from '../db/repository/downloads';
 import {
   listAllStarredAlbums,
@@ -220,11 +227,13 @@ function FilteredAlbumList({
   downloadedOnly,
   favoritesOnly,
   contentInsetTop,
+  query,
 }: {
   layout: AlbumLayout;
   downloadedOnly: boolean;
   favoritesOnly: boolean;
   contentInsetTop: number;
+  query: string;
 }) {
   const { t } = useTranslation();
   // `revision` is the download tables' change signal: SQL has no Zustand subscription, so
@@ -305,13 +314,25 @@ function FilteredAlbumList({
     [sortOrder],
   );
 
+  // The header filter narrows the bounded rows in memory, best match first.
+  const shownStarred = useMemo(
+    () => rankByRelevance(starredAlbums, query, (e) => albumFilterFields(starredItemOf(e))),
+    [starredAlbums, query],
+  );
+  const shownDownloaded = useMemo(
+    () =>
+      rankByRelevance(downloadedRows, query, (r) => albumFilterFields(albumListRowToAlbumID3(r))),
+    [downloadedRows, query],
+  );
+
   const viewProps = {
     layout,
     loading: starredLoading || downloadedLoading,
     onRefresh: handleRefresh,
     refreshing,
-    showAlphabetScroller: true,
-    scrollToTopTrigger: `${downloadedOnly}:${favoritesOnly}`,
+    // Matches are in relevance order, where A–Z letters mean nothing.
+    showAlphabetScroller: !query,
+    scrollToTopTrigger: `${downloadedOnly}:${favoritesOnly}:${query}`,
     contentInsetTop,
     // This component only exists under a filter, so an empty result here always means
     // "the filter removed everything" — never "your library is empty". The unfiltered
@@ -325,17 +346,60 @@ function FilteredAlbumList({
   // flags above depend on.
   return favoritesOnly ? (
     <AlbumListView
-      items={starredAlbums}
+      items={shownStarred}
       toAlbum={starredItemOf}
       sortKeyOf={starredSortKeyOf}
       {...viewProps}
     />
   ) : (
     <AlbumListView
-      items={downloadedRows}
+      items={shownDownloaded}
       toAlbum={albumListRowToAlbumID3}
       sortKeyOf={downloadedSortKeyOf}
       {...viewProps}
+    />
+  );
+}
+
+/** The whole album library narrowed by the header filter: fuzzy SQL candidates, ranked. */
+function SearchedAlbumList({
+  layout,
+  contentInsetTop,
+  query,
+}: {
+  layout: AlbumLayout;
+  contentInsetTop: number;
+  query: string;
+}) {
+  const { t } = useTranslation();
+  const [refreshTick, setRefreshTick] = useState(0);
+  const { rows, loading } = useLoadedRows(
+    () =>
+      searchLibraryRows(query, searchAlbums, (r) => albumFilterFields(albumListRowToAlbumID3(r))),
+    `${query}:${refreshTick}`,
+  );
+  const [refreshing, setRefreshing] = useState(false);
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await onPullToRefresh('albums');
+      setRefreshTick((n) => n + 1);
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+  return (
+    <AlbumListView
+      items={rows}
+      toAlbum={albumListRowToAlbumID3}
+      layout={layout}
+      loading={loading}
+      onRefresh={handleRefresh}
+      refreshing={refreshing}
+      scrollToTopTrigger={`search:${query}`}
+      contentInsetTop={contentInsetTop}
+      emptyMessage={t('noMatchesForFilters')}
+      emptySubtitle={t('tryAdjustingFilters')}
     />
   );
 }
@@ -345,11 +409,14 @@ export function AlbumLibraryListScreen({
   downloadedOnly = false,
   favoritesOnly = false,
   contentInsetTop = 0,
+  query = '',
 }: {
   layout?: AlbumLayout;
   downloadedOnly?: boolean;
   favoritesOnly?: boolean;
   contentInsetTop?: number;
+  /** The header filter text; '' shows the whole list. */
+  query?: string;
 }) {
   return (
     <View style={styles.container}>
@@ -359,7 +426,10 @@ export function AlbumLibraryListScreen({
           downloadedOnly={downloadedOnly}
           favoritesOnly={favoritesOnly}
           contentInsetTop={contentInsetTop}
+          query={query}
         />
+      ) : query ? (
+        <SearchedAlbumList layout={layout} contentInsetTop={contentInsetTop} query={query} />
       ) : (
         <KeysetAlbumList layout={layout} contentInsetTop={contentInsetTop} />
       )}

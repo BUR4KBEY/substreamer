@@ -502,3 +502,45 @@ describe('SongLibraryListScreen — the keyset list returns to the start of the 
     expect(firstId).not.toBe('s0');
   });
 });
+
+describe('SongLibraryListScreen — header filter query', () => {
+  beforeEach(async () => {
+    await upsertSongs(db(), [
+      song('tide', { title: 'Low Tide', artist: 'Aurora Bay' }),
+      song('wind', { title: 'Northern Wind', artist: 'Aurora Bay' }),
+      song('walk', { title: 'Jazz Walk', artist: 'Miles Kettle' }),
+    ]);
+  });
+
+  it('narrows the whole library by title or artist, best match first', async () => {
+    const { rerender } = render(<SongLibraryListScreen query="kettle" />);
+    await waitFor(() => expect(latest().items.map((s) => s.id)).toEqual(['walk']));
+    // A typo that sounds the same: the library-wide read finds typos phonetically.
+    rerender(<SongLibraryListScreen query="northurn" />);
+    await waitFor(() => expect(latest().items.map((s) => s.id)).toEqual(['wind']));
+  });
+
+  it('says the filter emptied the list, and refreshes the song library', async () => {
+    render(<SongLibraryListScreen query="zzzz" />);
+    await waitFor(() => expect(latest()).toMatchObject({ items: [], loading: false }));
+    expect(latest().emptyMessage).toBe('Nothing matches your filters');
+    await act(async () => {
+      await latest().onRefresh?.();
+    });
+    expect(mockPullToRefresh).toHaveBeenCalledWith('songs');
+  });
+
+  it('narrows the favourites and downloaded sets in memory', async () => {
+    await markStarredSongs(db(), [
+      { id: 'tide', starredAt: 2 },
+      { id: 'walk', starredAt: 1 },
+    ]);
+    const { rerender } = render(<SongLibraryListScreen favoritesOnly query="tide" />);
+    await waitFor(() => expect(latest().items.map((s) => s.id)).toEqual(['tide']));
+
+    markDownloadedInDb('d1', 'Seafoam', 'Aurora Bay');
+    markDownloadedInDb('d2', 'Rock Steady', 'Iron Valley');
+    rerender(<SongLibraryListScreen downloadedOnly query="eafo" />);
+    await waitFor(() => expect(latest().items.map((s) => s.id)).toEqual(['d1']));
+  });
+});
