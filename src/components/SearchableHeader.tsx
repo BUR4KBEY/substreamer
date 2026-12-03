@@ -21,12 +21,25 @@ import { DARK_MIX, GRADIENT_LOCATIONS, GRADIENT_MIX_CURVE, LIGHT_MIX } from './G
 import { useTheme } from '../hooks/useTheme';
 import { mixHexColors } from '../utils/colors';
 import { offlineModeStore } from '../store/offlineModeStore';
+import {
+  listFilterScopeOf,
+  listFilterStore,
+  type ListFilterSegment,
+} from '../store/listFilterStore';
 import { recentSearchStore } from '../store/recentSearchStore';
 import { searchStore } from '../store/searchStore';
 
 const SCREEN_HEIGHT = Dimensions.get('window').height;
 
 const DEBOUNCE_MS = 500;
+
+/** Placeholder on the tabs where the bar filters the segment on screen. */
+const FILTER_PLACEHOLDER: Record<ListFilterSegment, string> = {
+  songs: 'filterSongs',
+  albums: 'filterAlbums',
+  artists: 'filterArtists',
+  playlists: 'filterPlaylists',
+};
 
 export function SearchableHeader({ route }: BottomTabHeaderProps) {
   const { t } = useTranslation();
@@ -37,7 +50,7 @@ export function SearchableHeader({ route }: BottomTabHeaderProps) {
 
   const offlineMode = offlineModeStore((s) => s.offlineMode);
 
-  const query = searchStore((s) => s.query);
+  const globalQuery = searchStore((s) => s.query);
   const setQuery = searchStore((s) => s.setQuery);
   const performSearch = searchStore((s) => s.performSearch);
   const showOverlay = searchStore((s) => s.showOverlay);
@@ -45,8 +58,19 @@ export function SearchableHeader({ route }: BottomTabHeaderProps) {
   // On the search tab, results are shown inline -- no overlay needed
   const isSearchTab = route.name === 'search';
 
+  // Library and Favorites: the bar filters the list on screen, with its own text per tab.
+  const filterScope = listFilterScopeOf(route.name);
+  const filterQuery = listFilterStore((s) => (filterScope ? s.query[filterScope] : ''));
+  const filterSegment = listFilterStore((s) => (filterScope ? s.segment[filterScope] : null));
+  const setFilterQuery = listFilterStore((s) => s.setQuery);
+  const query = filterScope ? filterQuery : globalQuery;
+
   const handleChangeText = useCallback(
     (text: string) => {
+      if (filterScope) {
+        setFilterQuery(filterScope, text);
+        return;
+      }
       setQuery(text);
 
       if (debounceTimer.current) clearTimeout(debounceTimer.current);
@@ -62,16 +86,20 @@ export function SearchableHeader({ route }: BottomTabHeaderProps) {
         clear();
       }
     },
-    [setQuery, performSearch, showOverlay, clear, isSearchTab]
+    [setQuery, performSearch, showOverlay, clear, isSearchTab, filterScope, setFilterQuery]
   );
 
   const handleFocus = useCallback(() => {
-    if (query.trim() && !isSearchTab) {
+    if (query.trim() && !isSearchTab && !filterScope) {
       showOverlay();
     }
-  }, [query, showOverlay, isSearchTab]);
+  }, [query, showOverlay, isSearchTab, filterScope]);
 
   const handleSubmitEditing = useCallback(() => {
+    if (filterScope) {
+      Keyboard.dismiss();
+      return;
+    }
     // Pressing the search/return key is an explicit "run this search now" — cancel
     // the pending debounce and fire, rather than letting the timer land later.
     if (debounceTimer.current) {
@@ -81,19 +109,23 @@ export function SearchableHeader({ route }: BottomTabHeaderProps) {
     if (query.trim()) void performSearch();
     recentSearchStore.getState().record(query);
     Keyboard.dismiss();
-  }, [query, performSearch]);
+  }, [query, performSearch, filterScope]);
 
   const handleClear = useCallback(() => {
-    if (debounceTimer.current) {
-      clearTimeout(debounceTimer.current);
-      debounceTimer.current = null;
+    if (filterScope) {
+      setFilterQuery(filterScope, '');
+    } else {
+      if (debounceTimer.current) {
+        clearTimeout(debounceTimer.current);
+        debounceTimer.current = null;
+      }
+      // `clear()` (not `setQuery('')`) so the previous results are wiped too —
+      // otherwise stale hits linger and reappear the instant you retype.
+      clear();
     }
-    // `clear()` (not `setQuery('')`) so the previous results are wiped too —
-    // otherwise stale hits linger and reappear the instant you retype.
-    clear();
     inputRef.current?.blur();
     Keyboard.dismiss();
-  }, [clear]);
+  }, [clear, filterScope, setFilterQuery]);
 
   useEffect(() => {
     return () => {
@@ -116,7 +148,13 @@ export function SearchableHeader({ route }: BottomTabHeaderProps) {
           <TextInput
             ref={inputRef}
             style={[styles.input, { color: colors.textPrimary }]}
-            placeholder={offlineMode ? t('offlineSearchPlaceholder') : t('searchPlaceholder')}
+            placeholder={
+              filterSegment
+                ? t(FILTER_PLACEHOLDER[filterSegment])
+                : offlineMode
+                  ? t('offlineSearchPlaceholder')
+                  : t('searchPlaceholder')
+            }
             placeholderTextColor={colors.textSecondary}
             value={query}
             onChangeText={handleChangeText}

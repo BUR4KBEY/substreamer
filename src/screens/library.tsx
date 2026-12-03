@@ -5,9 +5,11 @@ import { useTranslation } from 'react-i18next';
 
 import { EmptyState } from '../components/EmptyState';
 import { SegmentControl } from '../components/SegmentControl';
+import { useListFilterQuery } from '../hooks/useListFilterQuery';
 import { useTheme } from '../hooks/useTheme';
 import { runWhenIdle } from '../utils/runWhenIdle';
 import { filterBarStore } from '../store/filterBarStore';
+import { listFilterStore } from '../store/listFilterStore';
 import { offlineModeStore } from '../store/offlineModeStore';
 import { searchStore } from '../store/searchStore';
 import {
@@ -48,6 +50,12 @@ export function LibraryScreen() {
     setContentReady(false);
     return runWhenIdle(() => setContentReady(true));
   }, [activeSegment]);
+
+  // The header names the segment it filters.
+  useEffect(() => {
+    listFilterStore.getState().setSegment('library', activeSegment);
+  }, [activeSegment]);
+  const query = useListFilterQuery('library');
 
   const segments = useMemo(
     () => SEGMENT_KEYS.map((s) => ({ key: s.key, label: t(s.labelKey) })),
@@ -129,6 +137,7 @@ export function LibraryScreen() {
                 downloadedOnly={downloadedOnly}
                 favoritesOnly={favoritesOnly}
                 contentInsetTop={contentInsetTop}
+                query={query}
               />
             )}
             {activeSegment === 'artists' && (
@@ -154,6 +163,7 @@ export function LibraryScreen() {
                   layout={artistLayout}
                   favoritesOnly={favoritesOnly}
                   contentInsetTop={contentInsetTop}
+                  query={query}
                 />
               )
             )}
@@ -162,6 +172,7 @@ export function LibraryScreen() {
                 layout={playlistLayout}
                 downloadedOnly={downloadedOnly}
                 contentInsetTop={contentInsetTop}
+                query={query}
               />
             )}
             {activeSegment === 'songs' && (
@@ -170,6 +181,7 @@ export function LibraryScreen() {
                 downloadedOnly={downloadedOnly}
                 favoritesOnly={favoritesOnly}
                 contentInsetTop={contentInsetTop}
+                query={query}
               />
             )}
           </>

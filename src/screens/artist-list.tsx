@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { ArtistListView, type ArtistLayout } from '../components/ArtistListView';
 import { useFetchOnHydrated } from '../hooks/useFetchOnHydrated';
+import { useLoadedRows } from '../hooks/useLoadedRows';
 import { onPullToRefresh } from '../services/dataSyncService';
+import { rankByRelevance, searchLibraryRows } from '../services/searchService';
 import {
   artistCursorOf,
   artistListRowToArtistID3,
@@ -14,6 +16,7 @@ import {
   type ArtistListRow,
 } from '../db/repository/artists';
 import { type Cursor } from '../db/repository/core';
+import { searchArtists } from '../db/repository/search';
 import {
   listAllStarredArtists,
   starredItemOf,
@@ -255,10 +258,12 @@ function FilteredArtistList({
   layout,
   favoritesOnly,
   contentInsetTop,
+  query,
 }: {
   layout: ArtistLayout;
   favoritesOnly: boolean;
   contentInsetTop: number;
+  query: string;
 }) {
   const { t } = useTranslation();
   const version = favoritesStore((s) => s.version);
@@ -297,20 +302,69 @@ function FilteredArtistList({
     }
   }, []);
 
+  // The header filter narrows the bounded rows in memory, best match first.
+  const shown = useMemo(
+    () => rankByRelevance(starredArtists, query, (e) => [starredItemOf(e).name]),
+    [starredArtists, query],
+  );
+
   return (
     <ArtistListView
-      items={starredArtists}
+      items={shown}
       toArtist={starredItemOf}
       sortKeyOf={starredSortKeyOf}
       layout={layout}
       loading={starredLoading}
       onRefresh={handleRefresh}
       refreshing={refreshing}
-      showAlphabetScroller
-      scrollToTopTrigger={`${favoritesOnly}`}
+      // Matches are in relevance order, where A–Z letters mean nothing.
+      showAlphabetScroller={!query}
+      scrollToTopTrigger={`${favoritesOnly}:${query}`}
       contentInsetTop={contentInsetTop}
       // Only mounted under the Favourites filter (Downloaded hides the segment entirely,
       // see `library.tsx`), so an empty result here is always the filter's doing.
+      emptyMessage={t('noMatchesForFilters')}
+      emptySubtitle={t('tryAdjustingFilters')}
+    />
+  );
+}
+
+/** The whole artist library narrowed by the header filter: fuzzy SQL candidates, ranked. */
+function SearchedArtistList({
+  layout,
+  contentInsetTop,
+  query,
+}: {
+  layout: ArtistLayout;
+  contentInsetTop: number;
+  query: string;
+}) {
+  const { t } = useTranslation();
+  const [refreshTick, setRefreshTick] = useState(0);
+  const { rows, loading } = useLoadedRows(
+    () => searchLibraryRows(query, searchArtists, (r) => [r.name]),
+    `${query}:${refreshTick}`,
+  );
+  const [refreshing, setRefreshing] = useState(false);
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await onPullToRefresh('artists');
+      setRefreshTick((n) => n + 1);
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+  return (
+    <ArtistListView
+      items={rows}
+      toArtist={artistListRowToArtistID3}
+      layout={layout}
+      loading={loading}
+      onRefresh={handleRefresh}
+      refreshing={refreshing}
+      scrollToTopTrigger={`search:${query}`}
+      contentInsetTop={contentInsetTop}
       emptyMessage={t('noMatchesForFilters')}
       emptySubtitle={t('tryAdjustingFilters')}
     />
@@ -321,10 +375,13 @@ export function ArtistListScreen({
   layout = 'list',
   favoritesOnly = false,
   contentInsetTop = 0,
+  query = '',
 }: {
   layout?: ArtistLayout;
   favoritesOnly?: boolean;
   contentInsetTop?: number;
+  /** The header filter text; '' shows the whole list. */
+  query?: string;
 }) {
   return (
     <View style={styles.container}>
@@ -333,7 +390,10 @@ export function ArtistListScreen({
           layout={layout}
           favoritesOnly={favoritesOnly}
           contentInsetTop={contentInsetTop}
+          query={query}
         />
+      ) : query ? (
+        <SearchedArtistList layout={layout} contentInsetTop={contentInsetTop} query={query} />
       ) : (
         <KeysetArtistList layout={layout} contentInsetTop={contentInsetTop} />
       )}

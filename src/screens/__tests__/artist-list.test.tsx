@@ -184,3 +184,32 @@ describe('ArtistListScreen — the favourites filter is name-ordered', () => {
     expect(latest().items.map((a) => a.id)).toEqual(['quoted', 'the-b']);
   });
 });
+
+describe('ArtistListScreen — header filter query', () => {
+  beforeEach(async () => {
+    await upsertArtists(db(), [
+      artist('ab', { name: 'Aurora Bay' }),
+      artist('mk', { name: 'Miles Kettle' }),
+    ]);
+  });
+
+  it('narrows the whole library by name, typos included', async () => {
+    render(<ArtistListScreen query="aurora bey" />);
+    await waitFor(() => expect(latest().items.map((a) => a.id)).toEqual(['ab']));
+  });
+
+  it('narrows the favourites set in memory', async () => {
+    await markStarredArtists(db(), [
+      { id: 'ab', starredAt: 2 },
+      { id: 'mk', starredAt: 1 },
+    ]);
+    render(<ArtistListScreen favoritesOnly query="kettle" />);
+    await waitFor(() => expect(latest().items.map((a) => a.id)).toEqual(['mk']));
+  });
+
+  it('says the filter emptied the list', async () => {
+    render(<ArtistListScreen query="zzzz" />);
+    await waitFor(() => expect(latest()).toMatchObject({ items: [], loading: false }));
+    expect(latest().emptyMessage).toBe('Nothing matches your filters');
+  });
+});

@@ -50,6 +50,7 @@ import { moreOptionsStore } from '../store/moreOptionsStore';
 import { musicCacheStore } from '../store/musicCacheStore';
 import { offlineModeStore } from '../store/offlineModeStore';
 import { fetchPlaylistDetail } from '../services/detailFetchService';
+import { rankByRelevance } from '../services/searchService';
 import { normalize } from '../services/searchMatch';
 import { getDb } from '../store/persistence/db';
 import { getPlaylistDetail } from '../db/repository/details';
@@ -255,13 +256,9 @@ const PlaylistTrackSearch = memo(function PlaylistTrackSearch({
   );
 });
 
-/** Tracks whose title, artist or album contains the (normalized) query. */
+/** Tracks matching the query on title, artist or album (fuzzy), best match first. */
 export function filterPlaylistTracks(tracks: Child[], query: string): Child[] {
-  const q = normalize(query);
-  if (!q) return tracks;
-  return tracks.filter((tr) =>
-    [tr.title, tr.artist, tr.album].some((field) => normalize(field).includes(q)),
-  );
+  return rankByRelevance(tracks, query, (tr) => [tr.title, tr.artist, tr.album]);
 }
 
 export function PlaylistDetailScreen() {

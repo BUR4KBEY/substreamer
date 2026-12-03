@@ -435,3 +435,42 @@ describe('AlbumLibraryListScreen — pull-to-refresh scope follows the source, n
     expect(mockPullToRefresh).toHaveBeenCalledWith('favorites');
   });
 });
+
+describe('AlbumLibraryListScreen — header filter query', () => {
+  beforeEach(async () => {
+    await upsertAlbums(db(), [
+      album('tidal', { name: 'Tidal', artist: 'Aurora Bay' }),
+      album('blue', { name: 'Blue Room Sessions', artist: 'Miles Kettle' }),
+    ]);
+  });
+
+  it('narrows the whole library by name or artist, typos included', async () => {
+    const { rerender } = render(<AlbumLibraryListScreen query="aurora" />);
+    await waitFor(() => expect(latest().items.map((a) => a.id)).toEqual(['tidal']));
+    rerender(<AlbumLibraryListScreen query="blu rom" />);
+    await waitFor(() => expect(latest().items.map((a) => a.id)).toEqual(['blue']));
+  });
+
+  it('says the filter emptied the list, and refreshes the album library', async () => {
+    render(<AlbumLibraryListScreen query="zzzz" />);
+    await waitFor(() => expect(latest()).toMatchObject({ items: [], loading: false }));
+    expect(latest().emptyMessage).toBe('Nothing matches your filters');
+    await act(async () => {
+      await latest().onRefresh?.();
+    });
+    expect(mockPullToRefresh).toHaveBeenCalledWith('albums');
+  });
+
+  it('narrows the favourites and downloaded sets in memory', async () => {
+    await markStarredAlbums(db(), [
+      { id: 'tidal', starredAt: 2 },
+      { id: 'blue', starredAt: 1 },
+    ]);
+    const { rerender } = render(<AlbumLibraryListScreen favoritesOnly query="kettle" />);
+    await waitFor(() => expect(latest().items.map((a) => a.id)).toEqual(['blue']));
+
+    seedDownloadedAlbum('dl1');
+    rerender(<AlbumLibraryListScreen downloadedOnly query="dl1" />);
+    await waitFor(() => expect(latest().items.map((a) => a.id)).toEqual(['dl1']));
+  });
+});

@@ -3,8 +3,10 @@ import { useCallback, useEffect, useRef } from 'react';
 import { getDb } from '../store/persistence/db';
 import { favoritesStore } from '../store/favoritesStore';
 import { musicCacheStore } from '../store/musicCacheStore';
-import { starredAlbumsPage } from '../db/repository/favorites';
+import { listAllStarredAlbums, starredAlbumsPage, starredItemOf } from '../db/repository/favorites';
 import { useKeysetList } from '../hooks/useKeysetList';
+import { useLoadedRows } from '../hooks/useLoadedRows';
+import { albumFilterFields, rankByRelevance } from '../services/searchService';
 import type { Cursor } from '../db/repository/core';
 import type { AlbumID3 } from '../services/subsonicService';
 import { AlbumListView, albumIdentity, type AlbumLayout } from './AlbumListView';
@@ -23,6 +25,8 @@ export interface StarredAlbumListProps {
   emptySubtitle?: string;
   emptyIcon?: React.ComponentProps<typeof AlbumListView>['emptyIcon'];
   contentInsetTop?: number;
+  /** The header filter text: '' pages the list; otherwise the whole set, best match first. */
+  query?: string;
 }
 
 /** The Favourites tab's album list — see `StarredSongList` for the shape. */
@@ -38,6 +42,7 @@ export function StarredAlbumList({
   emptySubtitle,
   emptyIcon,
   contentInsetTop = 0,
+  query = '',
 }: StarredAlbumListProps) {
   const version = favoritesStore((s) => s.version);
   // See `StarredSongList` — `downloadedOnly` narrows the SQL, and SQL has no Zustand
@@ -69,20 +74,27 @@ export function StarredAlbumList({
     reload();
   }, [changeKey, reload]);
 
+  const searched = useLoadedRows(async () => {
+    const db = getDb();
+    if (!query || !db) return [];
+    const all = await listAllStarredAlbums(db, { downloadedOnly, includePartial });
+    return rankByRelevance(all.map(starredItemOf), query, albumFilterFields);
+  }, `${query}:${downloadedOnly}:${includePartial}:${changeKey}`);
+
   return (
     <AlbumListView
-      items={rows}
+      items={query ? searched.rows : rows}
       toAlbum={albumIdentity}
       layout={layout}
-      loading={initialLoading || loading}
+      loading={(query ? searched.loading : initialLoading) || loading}
       error={error}
       onRefresh={onRefresh}
       refreshing={refreshing}
-      onEndReached={loadMore}
+      onEndReached={query ? undefined : loadMore}
       emptyMessage={emptyMessage}
       emptySubtitle={emptySubtitle}
       emptyIcon={emptyIcon}
-      scrollToTopTrigger={`${downloadedOnly}`}
+      scrollToTopTrigger={`${downloadedOnly}:${query}`}
       contentInsetTop={contentInsetTop}
     />
   );
