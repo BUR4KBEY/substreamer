@@ -475,13 +475,13 @@ export async function getSongResult(id: string): Promise<SongFetchResult> {
     return { status: 'failed' };
   } catch {
     return { status: 'failed' };
+  }
+}
 
 /** One song by id, or `null` for every failure. */
 export async function getSong(id: string): Promise<Child | null> {
   const result = await getSongResult(id);
   return result.status === 'ok' ? result.song : null;
-}
-  }
 }
 
 export async function getAlbumInfo2(albumId: string): Promise<AlbumInfo | null> {
