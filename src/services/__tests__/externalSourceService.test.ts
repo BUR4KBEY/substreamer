@@ -197,6 +197,47 @@ describe('endpoints', () => {
     expect(await getExternalArtist('r1')).toBeNull();
   });
 
+  it('drops a finished request once the source no longer links the track (song deleted)', async () => {
+    configure();
+    const done = (trackId: string) => ({ id: `r-${trackId}`, trackId, state: 'done' as const, libraryTrackId: `s-${trackId}`, title: trackId });
+    const gone = done('gone');
+    const linked = done('linked');
+    const pending = { id: 'r-p', trackId: 'p', state: 'working' as const, title: 'p' };
+    externalSourceStore.setState({ requests: { gone, linked, p: pending } });
+    const tracks = [
+      { id: 'gone', title: 'G', artist: 'A' },
+      { id: 'linked', title: 'L', artist: 'A', libraryTrackId: 's-linked' },
+      { id: 'p', title: 'P', artist: 'A' },
+    ];
+    mockFetch.mockReturnValueOnce(answer({ tracks, albums: [], artists: [] }));
+    await searchExternal('q');
+    expect(externalSourceStore.getState().requests).toEqual({ linked, p: pending });
+    expect(toPlayableChild(tracks[0], externalSourceStore.getState().requests.gone).id).toBe('ext:gone');
+
+    externalSourceStore.setState({ requests: { gone } });
+    mockFetch.mockReturnValueOnce(answer({ id: 'a1', title: 'Al', artist: 'A', tracks: [tracks[0]] }));
+    await getExternalAlbum('a1');
+    expect(externalSourceStore.getState().requests).toEqual({});
+
+    externalSourceStore.setState({ requests: { gone } });
+    mockFetch.mockReturnValueOnce(answer({ id: 'r1', name: 'R', topTracks: [tracks[0]], albums: [] }));
+    await getExternalArtist('r1');
+    expect(externalSourceStore.getState().requests).toEqual({});
+  });
+
+  it('keeps a request that finished while the answer was in flight', async () => {
+    configure();
+    const queued = { id: 'r1', trackId: 't1', state: 'queued' as const, title: 'T' };
+    const finished = { ...queued, state: 'done' as const, libraryTrackId: 's1' };
+    externalSourceStore.setState({ requests: { t1: queued } });
+    mockFetch.mockImplementationOnce(() => {
+      externalSourceStore.getState().upsertRequests([finished]);
+      return answer({ tracks: [{ id: 't1', title: 'T', artist: 'A' }] });
+    });
+    await searchExternal('q');
+    expect(externalSourceStore.getState().requests).toEqual({ t1: finished });
+  });
+
   it('requests: POST body, playlist, and polling by ids', async () => {
     expect((await postExternalRequests(['t1'])).ok).toBe(false);
     expect(await getExternalRequests(['r1'])).toBeNull();

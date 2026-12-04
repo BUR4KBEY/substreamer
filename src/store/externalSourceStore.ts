@@ -27,6 +27,8 @@ interface ExternalSourceState {
   configure: (baseUrl: string | null, source: ExternalSourceInfo | null) => void;
   setSource: (source: ExternalSourceInfo) => void;
   upsertRequests: (requests: ExternalRequestEntry[]) => void;
+  /** Remove `entries`; an entry replaced since it was read is kept. */
+  removeRequests: (entries: ExternalRequestEntry[]) => void;
 }
 
 export const externalSourceStore = create<ExternalSourceState>()(
@@ -42,6 +44,12 @@ export const externalSourceStore = create<ExternalSourceState>()(
         set((s) => {
           const requests = { ...s.requests };
           for (const r of entries) requests[r.trackId] = r;
+          return { requests };
+        }),
+      removeRequests: (entries) =>
+        set((s) => {
+          const requests = { ...s.requests };
+          for (const r of entries) if (requests[r.trackId] === r) delete requests[r.trackId];
           return { requests };
         }),
     }),
