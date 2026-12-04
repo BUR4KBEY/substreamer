@@ -83,6 +83,7 @@ import { authStore } from '../authStore';
 import { completedScrobbleStore } from '../completedScrobbleStore';
 import { mbidOverrideStore } from '../mbidOverrideStore';
 import { scrobbleExclusionStore } from '../scrobbleExclusionStore';
+import { externalSourceStore } from '../externalSourceStore';
 import { playerStore } from '../playerStore';
 import { processingOverlayStore } from '../processingOverlayStore';
 import { searchStore } from '../searchStore';
@@ -162,6 +163,8 @@ describe('resetAllStores', () => {
     scrobbleExclusionStore.setState({
       excludedAlbums: { 'alb-1': { id: 'alb-1', name: 'X' } },
     });
+    externalSourceStore.getState().configure('https://ext.example.com', { name: 'Src', features: ['search'] });
+    externalSourceStore.getState().upsertRequests([{ id: 'r1', trackId: 't1', state: 'queued', title: 'T' }]);
 
     await resetAllStores();
 
@@ -170,6 +173,7 @@ describe('resetAllStores', () => {
     expect(completedScrobbleStore.getState().recentScrobbles).toEqual([]);
     expect(mbidOverrideStore.getState().overrides).toEqual({});
     expect(scrobbleExclusionStore.getState().excludedAlbums).toEqual({});
+    expect(externalSourceStore.getState()).toMatchObject({ baseUrl: null, source: null, requests: {} });
   });
 
   it('resets non-persisted stores to initial state', async () => {

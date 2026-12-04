@@ -15,6 +15,7 @@ import { EmptyState } from '../components/EmptyState';
 import { ArtistRow } from '../components/ArtistRow';
 import { RecentSearches } from '../components/RecentSearches';
 import { SongRow } from '../components/SongRow';
+import { ExternalEntityRow, ExternalTrackRow, useOpenExternalAlbum } from '../components/ExternalRows';
 import { useTheme } from '../hooks/useTheme';
 import { getLocalTrackUri } from '../services/musicCacheService';
 import { playTrack } from '../services/playerService';
@@ -33,6 +34,12 @@ import { getDb } from '../store/persistence/db';
 import { offlineModeStore } from '../store/offlineModeStore';
 import { recentSearchStore } from '../store/recentSearchStore';
 import { searchStore } from '../store/searchStore';
+import { externalSourceStore } from '../store/externalSourceStore';
+import {
+  type ExternalAlbum,
+  type ExternalArtist,
+  type ExternalTrack,
+} from '../types/externalSource';
 
 /* ------------------------------------------------------------------ */
 /*  Section data types                                                */
@@ -41,10 +48,14 @@ import { searchStore } from '../store/searchStore';
 type SectionItem =
   | { type: 'artist'; data: ArtistID3 }
   | { type: 'album'; data: AlbumID3 }
-  | { type: 'song'; data: Child };
+  | { type: 'song'; data: Child }
+  | { type: 'extTrack'; data: ExternalTrack; context: ExternalTrack[] }
+  | { type: 'extAlbum'; data: ExternalAlbum }
+  | { type: 'extArtist'; data: ExternalArtist };
 
 interface ResultSection {
   titleKey: string;
+  titleParams?: Record<string, string>;
   data: SectionItem[];
 }
 
@@ -65,6 +76,10 @@ export function SearchScreen() {
   const loading = searchStore((s) => s.loading);
   const performSearch = searchStore((s) => s.performSearch);
   const offlineMode = offlineModeStore((s) => s.offlineMode);
+  const externalResults = searchStore((s) => s.externalResults);
+  const externalLoading = searchStore((s) => s.externalLoading);
+  const sourceName = externalSourceStore((s) => s.source?.name ?? '');
+  const openExternalAlbum = useOpenExternalAlbum();
 
   useEffect(() => {
     if (!isFocused) return;
@@ -160,10 +175,18 @@ export function SearchScreen() {
     starredArtistIds,
   ]);
 
+  // External items can be neither downloaded nor favourites, so either chip hides them.
+  const externalShown = !downloadedOnly && !favoritesOnly;
+  const external = externalShown ? externalResults : null;
+  const externalCount = external
+    ? external.tracks.length + external.albums.length + external.artists.length
+    : 0;
+
   const hasResults =
     filtered.artists.length > 0 ||
     filtered.albums.length > 0 ||
-    filtered.songs.length > 0;
+    filtered.songs.length > 0 ||
+    externalCount > 0;
 
   // "The query matched nothing" and "a chip removed every match" get different copy.
   // Search can tell them apart without an extra query because it holds the UNFILTERED
@@ -174,7 +197,7 @@ export function SearchScreen() {
 
   // "Nothing to show" is only meaningful once the downloaded set has answered — otherwise
   // entering the filter renders "No results found" over results that are about to appear.
-  const busy = loading || downloadedUnknown;
+  const busy = loading || downloadedUnknown || (externalShown && externalLoading);
 
   const sections: ResultSection[] = useMemo(() => {
     const result: ResultSection[] = [];
@@ -196,8 +219,37 @@ export function SearchScreen() {
         data: filtered.songs.map((s) => ({ type: 'song' as const, data: s })),
       });
     }
+    // The external source's results, in their own sections after the library's.
+    if (external) {
+      const titleParams = { name: sourceName };
+      if (external.artists.length > 0) {
+        result.push({
+          titleKey: 'externalArtists',
+          titleParams,
+          data: external.artists.map((a) => ({ type: 'extArtist' as const, data: a })),
+        });
+      }
+      if (external.albums.length > 0) {
+        result.push({
+          titleKey: 'externalAlbums',
+          titleParams,
+          data: external.albums.map((a) => ({ type: 'extAlbum' as const, data: a })),
+        });
+      }
+      if (external.tracks.length > 0) {
+        result.push({
+          titleKey: 'externalSongs',
+          titleParams,
+          data: external.tracks.map((tr) => ({
+            type: 'extTrack' as const,
+            data: tr,
+            context: external.tracks,
+          })),
+        });
+      }
+    }
     return result;
-  }, [filtered]);
+  }, [filtered, external, sourceName]);
 
   const [refreshing, setRefreshing] = useState(false);
 
@@ -248,15 +300,41 @@ export function SearchScreen() {
               }}
             />
           );
+        case 'extTrack':
+          return <ExternalTrackRow track={item.data} context={item.context} />;
+        case 'extAlbum':
+          return (
+            <ExternalEntityRow
+              title={item.data.title}
+              subtitle={item.data.artist}
+              coverUrl={item.data.coverUrl}
+              onPress={() => {
+                recordCurrent();
+                openExternalAlbum(item.data);
+              }}
+            />
+          );
+        case 'extArtist':
+          return (
+            <ExternalEntityRow
+              title={item.data.name}
+              coverUrl={item.data.coverUrl}
+              round
+              onPress={() => {
+                recordCurrent();
+                router.push(`/external-artist/${encodeURIComponent(item.data.id)}`);
+              }}
+            />
+          );
       }
     },
-    [router]
+    [router, openExternalAlbum]
   );
 
   const renderSectionHeader = useCallback(
     ({ section }: { section: ResultSection }) => (
       <Text style={[styles.sectionTitle, { color: colors.label }]}>
-        {t(section.titleKey)}
+        {t(section.titleKey, section.titleParams)}
       </Text>
     ),
     [colors.label, t]
@@ -347,6 +425,16 @@ export function SearchScreen() {
         refreshing={refreshing}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
+        ListFooterComponent={
+          externalShown && externalLoading ? (
+            <View style={styles.externalLoading}>
+              <ActivityIndicator size="small" color={colors.primary} />
+              <Text style={[styles.loadingStripText, { color: colors.textSecondary }]}>
+                {t('searchingExternalSource', { name: sourceName })}
+              </Text>
+            </View>
+          ) : undefined
+        }
       />
     </View>
   );
@@ -385,6 +473,13 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  externalLoading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 16,
   },
   loadingStripText: {
     fontSize: 13,

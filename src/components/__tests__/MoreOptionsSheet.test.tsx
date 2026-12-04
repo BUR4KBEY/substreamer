@@ -304,3 +304,23 @@ describe('MoreOptionsSheet — isPlayerSource must not treat every non-default s
     expect(queryByText('Remove Download')).toBeTruthy();
   });
 });
+
+describe('MoreOptionsSheet — external tracks offer no server action', () => {
+  const serverActions = ['Add to Favorites', 'Set Rating', 'Add to Playlist', 'Play More Like This', 'Share', 'Download Song'];
+
+  it('a library song offers every server action (baseline)', () => {
+    showSong();
+    const { queryByText } = render(<MoreOptionsSheet />);
+    for (const label of serverActions) expect(queryByText(label)).toBeTruthy();
+  });
+
+  it('an external track keeps only the queue actions and details', () => {
+    const ext = { id: 'ext:t1', title: 'Ext Track', artist: 'A', isDir: false } as Child;
+    moreOptionsStore.getState().show({ type: 'song', item: ext });
+    const { queryByText } = render(<MoreOptionsSheet />);
+    for (const label of serverActions) expect(queryByText(label)).toBeNull();
+    expect(queryByText('Add to Queue')).toBeTruthy();
+    expect(queryByText('Play Next')).toBeTruthy();
+    expect(queryByText('Track Details')).toBeTruthy();
+  });
+});

@@ -7,6 +7,7 @@ import { createShareStore } from '../store/createShareStore';
 import { moreOptionsStore, type MoreOptionsSource } from '../store/moreOptionsStore';
 import { playerStore } from '../store/playerStore';
 import { type Child } from '../services/subsonicService';
+import { isExternalTrack } from '../utils/externalIds';
 
 export interface UsePlayerActionsOptions {
   /** Identifies which player UI opened the more-options sheet. */
@@ -36,7 +37,11 @@ export function usePlayerActions({ source, onClearConfirmed }: UsePlayerActionsO
   }, [source]);
 
   const handleShareQueue = useCallback(() => {
-    const ids = playerStore.getState().queue.map((track) => track.id);
+    // A share is a server object: only the queue's server songs can be in it.
+    const ids = playerStore
+      .getState()
+      .queue.filter((track) => !isExternalTrack(track))
+      .map((track) => track.id);
     if (ids.length > 0) {
       createShareStore.getState().showQueue(ids);
     }

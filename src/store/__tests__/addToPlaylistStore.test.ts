@@ -32,6 +32,29 @@ describe('addToPlaylistStore', () => {
     expect(state.target).toEqual({ type: 'queue', songs });
   });
 
+  it('never targets an external track, alone or in the queue', () => {
+    const ext = { id: 'ext:x1', title: 'Ext' } as Child;
+    addToPlaylistStore.getState().showSong(ext);
+    expect(addToPlaylistStore.getState().visible).toBe(false);
+
+    addToPlaylistStore.getState().showQueue([ext]);
+    expect(addToPlaylistStore.getState().visible).toBe(false);
+
+    addToPlaylistStore.getState().showQueue([ext, mockSong]);
+    expect(addToPlaylistStore.getState().target).toEqual({ type: 'queue', songs: [mockSong] });
+  });
+
+  it('showExternal targets external tracks for the add-to-library flow', () => {
+    const tracks = [{ id: 't1', title: 'T', artist: 'A' }];
+    addToPlaylistStore.getState().showExternal({ tracks, title: 'T', artist: 'A' });
+    expect(addToPlaylistStore.getState().target).toEqual({
+      type: 'external',
+      tracks,
+      title: 'T',
+      artist: 'A',
+    });
+  });
+
   it('hide resets visible and target', () => {
     addToPlaylistStore.getState().showSong(mockSong);
     addToPlaylistStore.getState().hide();

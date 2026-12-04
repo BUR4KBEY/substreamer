@@ -18,6 +18,7 @@ import { scrobbleExclusionStore } from '../store/scrobbleExclusionStore';
 import { applyLocalPlay } from './playStatsService';
 import { shouldHoldScrobbles } from './navidromeReid/reidMarker';
 import { getApi, type Child } from './subsonicService';
+import { isExternalTrack } from '../utils/externalIds';
 
 /**
  * Hook invoked at the end of a scrobble batch when at least one submission
@@ -101,7 +102,8 @@ export function initScrobbleService(): void {
  * Skipped silently when the song matches a scrobble exclusion.
  */
 export async function sendNowPlaying(song: Child, playlistId?: string): Promise<void> {
-  if (isExcluded(song, playlistId)) return;
+  // An external track has no Subsonic id: the server has nothing to mark as playing.
+  if (isExternalTrack(song) || isExcluded(song, playlistId)) return;
   const api = getApi();
   if (!api) return;
   try {
@@ -122,7 +124,9 @@ export async function sendNowPlaying(song: Child, playlistId?: string): Promise<
  * correctly, which reads `artistId`. In-memory, so no DB round trip on the audio path.
  */
 export function addCompletedScrobble(incoming: Child, playlistId?: string): Promise<void> {
-  if (!incoming?.id || !incoming.title) return Promise.resolve();
+  // An external track is not in the library: no server scrobble, no listening history,
+  // no play-count bump.
+  if (!incoming?.id || !incoming.title || isExternalTrack(incoming)) return Promise.resolve();
   const song = completeSongFromCache(incoming);
   if (isExcluded(song, playlistId)) return Promise.resolve();
   // Bump local play-count + last-played so the UI reflects the play before the

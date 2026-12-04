@@ -1,6 +1,11 @@
 import { create } from 'zustand';
 
+import { mergeExternalSearch, searchExternal } from '../services/externalSourceService';
 import { searchLibrary, type SearchResults } from '../services/searchService';
+import { type ExternalSearchResults } from '../types/externalSource';
+import { connectivityStore } from './connectivityStore';
+import { externalSourceStore, hasExternalFeature } from './externalSourceStore';
+import { offlineModeStore } from './offlineModeStore';
 import { ratingStore } from './ratingStore';
 
 const EMPTY_RESULTS: SearchResults = {
@@ -18,6 +23,10 @@ export interface SearchState {
   loading: boolean;
   /** Last error message, if any */
   error: string | null;
+  /** The external source's results not already in the library; null when it was not asked. */
+  externalResults: ExternalSearchResults | null;
+  /** Whether the external source's answer is still outstanding. */
+  externalLoading: boolean;
   /** Whether the overlay dropdown is visible */
   isOverlayVisible: boolean;
   /** Height of the header (set by SearchableHeader via onLayout) */
@@ -37,11 +46,22 @@ export interface SearchState {
   clear: () => void;
 }
 
+/** External search runs only with a source that searches, online. */
+function externalSearchEnabled(): boolean {
+  return (
+    hasExternalFeature(externalSourceStore.getState(), 'search') &&
+    !offlineModeStore.getState().offlineMode &&
+    connectivityStore.getState().hasConnection
+  );
+}
+
 export const searchStore = create<SearchState>()((set, get) => ({
   query: '',
   results: EMPTY_RESULTS,
   loading: false,
   error: null,
+  externalResults: null,
+  externalLoading: false,
   isOverlayVisible: false,
   headerHeight: 0,
 
@@ -58,16 +78,20 @@ export const searchStore = create<SearchState>()((set, get) => ({
   performSearch: async () => {
     const requestQuery = get().query;
     if (!requestQuery.trim()) {
-      set({ results: EMPTY_RESULTS, loading: false, error: null });
+      set({ results: EMPTY_RESULTS, loading: false, error: null, externalResults: null, externalLoading: false });
       return;
     }
 
-    set({ loading: true, error: null });
+    // Started alongside the library search, merged only after the library results are on
+    // screen, so the external source never delays them.
+    const externalPromise = externalSearchEnabled() ? searchExternal(requestQuery.trim()) : null;
+    set({ loading: true, error: null, externalResults: null, externalLoading: externalPromise !== null });
+    let results: SearchResults;
     try {
       // Routing lives in `searchLibrary`. `onLocalResults` renders local hits
       // instantly so a partial-sync search never blanks on the network;
       // `shouldAbort` bails a superseded query.
-      const results = await searchLibrary(requestQuery.trim(), {
+      results = await searchLibrary(requestQuery.trim(), {
         shouldAbort: () => get().query !== requestQuery,
         onLocalResults: (local) => {
           if (get().query !== requestQuery) return;
@@ -88,9 +112,23 @@ export const searchStore = create<SearchState>()((set, get) => ({
       if (get().query !== requestQuery) return;
       set({
         loading: false,
+        externalLoading: false,
         error: e instanceof Error ? e.message : 'Search failed',
       });
+      return;
     }
+
+    if (!externalPromise) return;
+    const external = await externalPromise;
+    if (get().query !== requestQuery) return;
+    if (!external) {
+      set({ externalLoading: false });
+      return;
+    }
+    const source = externalSourceStore.getState().source;
+    const merged = await mergeExternalSearch(external, results, source?.features ?? []);
+    if (get().query !== requestQuery) return;
+    set({ results: merged.library, externalResults: merged.external, externalLoading: false });
   },
 
   showOverlay: () => set({ isOverlayVisible: true }),
@@ -103,6 +141,8 @@ export const searchStore = create<SearchState>()((set, get) => ({
       results: EMPTY_RESULTS,
       loading: false,
       error: null,
+      externalResults: null,
+      externalLoading: false,
       isOverlayVisible: false,
     }),
 }));

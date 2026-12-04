@@ -5,6 +5,7 @@ beforeEach(() => {
   playbackToastStore.setState({
     status: 'idle',
     successLabel: null,
+    errorLabel: null,
     _showedAt: 0,
   });
 });
@@ -82,5 +83,17 @@ describe('playbackToastStore', () => {
     playbackToastStore.getState().flashSuccess('Custom');
     playbackToastStore.getState().show();
     expect(playbackToastStore.getState().successLabel).toBeNull();
+  });
+
+  it('flashError sets error status + custom label immediately; hide and fail clear it', () => {
+    playbackToastStore.getState().flashError('Request failed');
+    expect(playbackToastStore.getState()).toMatchObject({ status: 'error', errorLabel: 'Request failed' });
+    playbackToastStore.getState().hide();
+    expect(playbackToastStore.getState().errorLabel).toBeNull();
+
+    playbackToastStore.getState().flashError('Again');
+    playbackToastStore.getState().fail();
+    jest.advanceTimersByTime(1200);
+    expect(playbackToastStore.getState().errorLabel).toBeNull();
   });
 });

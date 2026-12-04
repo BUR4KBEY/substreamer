@@ -33,6 +33,7 @@ import { backupStore } from './backupStore';
 import { batteryOptimizationStore } from './batteryOptimizationStore';
 import { bookmarksStore } from './bookmarksStore';
 import { completedScrobbleStore } from './completedScrobbleStore';
+import { externalSourceStore } from './externalSourceStore';
 import { favoritesStore } from './favoritesStore';
 import { genreStore } from './genreStore';
 import { imageCacheStore } from './imageCacheStore';
@@ -84,6 +85,8 @@ const allStores = [
   batteryOptimizationStore,
   bookmarksStore,
   completedScrobbleStore,
+  // The external source authenticates with this account and its requests belong to it.
+  externalSourceStore,
   favoritesStore,
   genreStore,
   imageCacheStore,

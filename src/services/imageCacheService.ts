@@ -25,6 +25,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { errMessage } from '../utils/errorMessage';
 import { onAppForeground } from '../utils/onAppForeground';
+import { isPlainImageUrl } from '../utils/externalIds';
 import { fetch } from 'expo/fetch';
 
 import { deleteDirectoryAsync, deleteFileAsync, existsAsync, listDirectoryAsync, listDirectoryWithSizesAsync } from 'expo-async-fs';
@@ -1393,6 +1394,10 @@ export async function resolveDisplayImages(
   }
 
   return tokens.map((token, i) => {
+    // An external source's cover is a plain URL, not a cover-art id: shown as is, never cached
+    // (no token, so no caller hands it to `ensureCached`).
+    const own = subjects[i].coverArt;
+    if (isPlainImageUrl(own)) return { coverArtId: undefined, uri: opts.offline ? null : own, isRemote: true };
     if (!token) return { coverArtId: undefined, uri: null, isRemote: false };
     if (!opts.skipCache) {
       const sizes = variants[i];

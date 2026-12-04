@@ -55,6 +55,14 @@ beforeEach(() => {
 });
 
 describe('lyricsStore.fetchLyrics', () => {
+  it('never looks an external track up by id and writes no row for it', async () => {
+    mockGetLyrics.mockResolvedValue(sample);
+    await expect(lyricsStore.getState().fetchLyrics('ext:t1', 'A', 'T')).resolves.toBeNull();
+    expect(mockLoad).not.toHaveBeenCalled();
+    expect(mockGetLyrics).not.toHaveBeenCalled();
+    expect(mockSave).not.toHaveBeenCalled();
+  });
+
   it('populates entries on successful fetch, writes one row, and clears loading', async () => {
     mockGetLyrics.mockResolvedValue(sample);
 

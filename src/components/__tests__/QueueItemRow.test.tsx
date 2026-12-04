@@ -140,6 +140,12 @@ describe('QueueItemRow other actions', () => {
     expect(screen.queryByTestId('left-0')).toBeNull();
   });
 
+  it('offers no playlist or favourite action on an external track', () => {
+    renderRow({ track: { ...track, id: 'ext:t1' } });
+    expect(screen.queryByTestId('left-0')).toBeNull();
+    expect(screen.getByText('Song One')).toBeTruthy();
+  });
+
   it('passes press and long press through', () => {
     const { onPress, onLongPress } = renderRow();
     fireEvent.press(screen.getByTestId('row-body'));

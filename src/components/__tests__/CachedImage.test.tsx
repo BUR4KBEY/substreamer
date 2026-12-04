@@ -244,6 +244,18 @@ describe('REMOTE state', () => {
   });
 });
 
+describe('external source cover URL', () => {
+  it('renders the URL itself and never hands it to the cache service', async () => {
+    const url = 'https://img.example.com/cover.jpg';
+    const tree = render(<CachedImage coverArtId={url} size={150} />);
+    await flush();
+    expect(findImage(tree)?.uri).toBe(url);
+    expect(mockGetCachedImageUri).not.toHaveBeenCalled();
+    expect(mockBuildRemoteImageUrl).not.toHaveBeenCalled();
+    expect(mockEnsureCached).not.toHaveBeenCalled();
+  });
+});
+
 /* ------------------------------------------------------------------ */
 /*  PLACEHOLDER branches                                               */
 /* ------------------------------------------------------------------ */

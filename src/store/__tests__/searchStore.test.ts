@@ -6,6 +6,16 @@ const mockSearchLibrary = jest.fn();
 jest.mock('../../services/searchService', () => ({
   searchLibrary: (...a: unknown[]) => mockSearchLibrary(...a),
 }));
+const mockSearchExternal = jest.fn();
+const mockMergeExternalSearch = jest.fn();
+jest.mock('../../services/externalSourceService', () => ({
+  searchExternal: (...a: unknown[]) => mockSearchExternal(...a),
+  mergeExternalSearch: (...a: unknown[]) => mockMergeExternalSearch(...a),
+}));
+
+import { connectivityStore } from '../connectivityStore';
+import { externalSourceStore } from '../externalSourceStore';
+import { offlineModeStore } from '../offlineModeStore';
 
 import { searchStore } from '../searchStore';
 
@@ -169,5 +179,103 @@ describe('searchStore', () => {
       expect(state.error).toBeNull();
       expect(state.isOverlayVisible).toBe(false);
     });
+  });
+});
+
+describe('searchStore — external source', () => {
+  const local = { albums: [], artists: [], songs: [{ id: 's1', title: 'Local', isDir: false }] };
+  const external = {
+    tracks: [{ id: 't1', title: 'Ext', artist: 'A' }],
+    albums: [],
+    artists: [],
+  };
+
+  beforeEach(() => {
+    mockSearchExternal.mockReset();
+    mockMergeExternalSearch.mockReset();
+    mockMergeExternalSearch.mockImplementation(async (ext, lib) => ({ library: lib, external: ext }));
+    mockSearchLibrary.mockResolvedValue(local);
+    externalSourceStore.setState({
+      baseUrl: 'https://ext.example.com',
+      source: { name: 'Src', features: ['search'] },
+    });
+    offlineModeStore.setState({ offlineMode: false });
+    connectivityStore.setState({ hasConnection: true });
+  });
+
+  afterEach(() => {
+    externalSourceStore.setState({ baseUrl: null, source: null });
+  });
+
+  it('is never asked when unset, without `search`, offline or without a connection', async () => {
+    const cases: Array<() => void> = [
+      () => externalSourceStore.setState({ baseUrl: null, source: null }),
+      () => externalSourceStore.setState({ source: null }),
+      () => externalSourceStore.setState({ source: { name: 'Src', features: ['stream'] } }),
+      () => offlineModeStore.setState({ offlineMode: true }),
+      () => connectivityStore.setState({ hasConnection: false }),
+    ];
+    for (const apply of cases) {
+      apply();
+      searchStore.setState({ query: 'q' });
+      await searchStore.getState().performSearch();
+      expect(searchStore.getState()).toMatchObject({ externalResults: null, externalLoading: false });
+      externalSourceStore.setState({ baseUrl: 'https://ext.example.com', source: { name: 'Src', features: ['search'] } });
+      offlineModeStore.setState({ offlineMode: false });
+      connectivityStore.setState({ hasConnection: true });
+    }
+    expect(mockSearchExternal).not.toHaveBeenCalled();
+  });
+
+  it('shows library results first, then merges the external answer', async () => {
+    let answer!: (v: typeof external) => void;
+    mockSearchExternal.mockReturnValue(new Promise((r) => { answer = r; }));
+    searchStore.setState({ query: 'q' });
+    const done = searchStore.getState().performSearch();
+    await new Promise(setImmediate);
+    expect(searchStore.getState()).toMatchObject({ results: local, loading: false, externalLoading: true });
+
+    answer(external);
+    await done;
+    expect(mockMergeExternalSearch).toHaveBeenCalledWith(external, local, ['search']);
+    expect(searchStore.getState()).toMatchObject({ externalResults: external, externalLoading: false });
+  });
+
+  it('a failed external search leaves the library results alone', async () => {
+    mockSearchExternal.mockResolvedValue(null);
+    searchStore.setState({ query: 'q' });
+    await searchStore.getState().performSearch();
+    expect(searchStore.getState()).toMatchObject({ results: local, externalResults: null, externalLoading: false });
+    expect(mockMergeExternalSearch).not.toHaveBeenCalled();
+  });
+
+  it('drops a superseded external answer', async () => {
+    mockSearchExternal.mockImplementation(async () => {
+      searchStore.setState({ query: 'newer' });
+      return external;
+    });
+    searchStore.setState({ query: 'q' });
+    await searchStore.getState().performSearch();
+    expect(mockMergeExternalSearch).not.toHaveBeenCalled();
+    expect(searchStore.getState().externalResults).toBeNull();
+  });
+
+  it('drops a merge that finishes after a newer query', async () => {
+    mockSearchExternal.mockResolvedValue(external);
+    mockMergeExternalSearch.mockImplementation(async (ext, lib) => {
+      searchStore.setState({ query: 'newer' });
+      return { library: lib, external: ext };
+    });
+    searchStore.setState({ query: 'q' });
+    await searchStore.getState().performSearch();
+    expect(searchStore.getState().externalResults).toBeNull();
+  });
+
+  it('a library failure ends the external spinner too', async () => {
+    mockSearchExternal.mockResolvedValue(external);
+    mockSearchLibrary.mockRejectedValue(new Error('db'));
+    searchStore.setState({ query: 'q' });
+    await searchStore.getState().performSearch();
+    expect(searchStore.getState()).toMatchObject({ error: 'db', externalLoading: false });
   });
 });

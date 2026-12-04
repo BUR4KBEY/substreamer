@@ -137,3 +137,19 @@ describe('resolveDisplayImage — which image', () => {
     }
   });
 });
+
+describe('resolveDisplayImage — an external source cover URL', () => {
+  const url = 'https://img.example.com/cover.jpg';
+
+  it('is shown as is online, never turned into a server cover URL or a cache token', async () => {
+    expect(await resolveDisplayImage({ coverArt: url }, 600, { offline: false })).toEqual({
+      coverArtId: undefined,
+      uri: url,
+      isRemote: true,
+    });
+  });
+
+  it('shows nothing offline', async () => {
+    expect((await resolveDisplayImage({ coverArt: url }, 600, { offline: true })).uri).toBeNull();
+  });
+});
