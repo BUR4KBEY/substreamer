@@ -7,7 +7,11 @@
  */
 
 import i18n from '../i18n/i18n';
-import { externalSourceStore, hasExternalFeature } from '../store/externalSourceStore';
+import {
+  externalSourceStore,
+  hasExternalFeature,
+  type ExternalRequestEntry,
+} from '../store/externalSourceStore';
 import {
   type ExternalAlbum,
   type ExternalAlbumDetail,
@@ -161,15 +165,32 @@ export async function refreshExternalCapabilities(): Promise<void> {
   if (res.ok && configuredBase() === base) externalSourceStore.getState().setSource(res.data);
 }
 
+/**
+ * The source decides what is in the library. A finished request for a track the source no
+ * longer links means the song was deleted since, so it is dropped and the track can be
+ * requested and streamed again. `before` is the store as the call started: a request that
+ * finished while the answer was in flight is kept.
+ */
+function forgetDeletedRequests(tracks: ExternalTrack[], before: Record<string, ExternalRequestEntry>): void {
+  const stale = tracks.flatMap((t) => {
+    const r = before[t.id];
+    return !t.libraryTrackId && r?.state === 'done' ? [r] : [];
+  });
+  if (stale.length > 0) externalSourceStore.getState().removeRequests(stale);
+}
+
 export async function searchExternal(query: string): Promise<ExternalSearchResults | null> {
   const base = configuredBase();
   if (!base) return null;
+  const before = externalSourceStore.getState().requests;
   const res = await call<Record<string, unknown>>(base, 'GET', '/v1/search', {
     query: { q: query, limit: String(SEARCH_LIMIT) },
   });
   if (!res.ok) return null;
+  const tracks = list<ExternalTrack>(res.data.tracks, isTrack);
+  forgetDeletedRequests(tracks, before);
   return {
-    tracks: list<ExternalTrack>(res.data.tracks, isTrack),
+    tracks,
     albums: list<ExternalAlbum>(res.data.albums, isAlbum),
     artists: list<ExternalArtist>(res.data.artists, isArtist),
   };
@@ -178,19 +199,25 @@ export async function searchExternal(query: string): Promise<ExternalSearchResul
 export async function getExternalAlbum(id: string): Promise<ExternalAlbumDetail | null> {
   const base = configuredBase();
   if (!base) return null;
+  const before = externalSourceStore.getState().requests;
   const res = await call<Record<string, unknown>>(base, 'GET', `/v1/albums/${encodeURIComponent(id)}`);
   if (!res.ok || !isAlbum(res.data)) return null;
-  return { ...(res.data as unknown as ExternalAlbum), tracks: list<ExternalTrack>(res.data.tracks, isTrack) };
+  const tracks = list<ExternalTrack>(res.data.tracks, isTrack);
+  forgetDeletedRequests(tracks, before);
+  return { ...(res.data as unknown as ExternalAlbum), tracks };
 }
 
 export async function getExternalArtist(id: string): Promise<ExternalArtistDetail | null> {
   const base = configuredBase();
   if (!base) return null;
+  const before = externalSourceStore.getState().requests;
   const res = await call<Record<string, unknown>>(base, 'GET', `/v1/artists/${encodeURIComponent(id)}`);
   if (!res.ok || !isArtist(res.data)) return null;
+  const topTracks = list<ExternalTrack>(res.data.topTracks, isTrack);
+  forgetDeletedRequests(topTracks, before);
   return {
     ...(res.data as unknown as ExternalArtist),
-    topTracks: list<ExternalTrack>(res.data.topTracks, isTrack),
+    topTracks,
     albums: list<ExternalAlbum>(res.data.albums, isAlbum),
   };
 }
