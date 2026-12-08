@@ -77,7 +77,7 @@ export const SyncedLyricsView = memo(function SyncedLyricsView({
 
   // Foreground/background gate. This is a background-audio app, so the JS
   // thread keeps running while backgrounded and the native player keeps
-  // emitting progress events — but the rAF extrapolation loop and any scroll
+  // emitting progress events — but the interlude position mirror and any scroll
   // work must suspend so we don't drive Reanimated commits + ScrollView
   // geometry off-screen. That sustained off-screen work is what the OS
   // watchdog terminates the app for (the reported "crash when backgrounded
@@ -254,66 +254,41 @@ export const SyncedLyricsView = memo(function SyncedLyricsView({
 
   const tapDisabled = source === 'fake';
 
-  // Shared value mirror of the extrapolated ms, driven by a JS-thread rAF
-  // loop. Used by LyricsInterludeRow for breathing-dot timing.
+  // Shared value mirror of the playback position (ms), for LyricsInterludeRow's
+  // breathing-dot timing. Written on store position changes (500 ms cadence); the dots
+  // spring between steps, so no per-frame loop is needed.
   //
-  // The loop runs only while the app is in the foreground. Backgrounded, the
-  // JS thread keeps executing (background audio) and the native player keeps
-  // emitting progress events — an ungated loop would keep writing the shared
-  // value and waking the Reanimated UI thread to recompute every line's
-  // worklet styles at the display refresh rate, off-screen and indefinitely.
-  // That sustained off-screen commit work is what crashes the app when
-  // backgrounded with lyrics open.
-  const extrapolatedMs = useSharedValue(0);
+  // Not written while backgrounded: the JS thread keeps running (background audio),
+  // and waking the Reanimated UI thread off-screen is wasted work.
+  const positionMs = useSharedValue(0);
   useEffect(() => {
-    let rafId: number | null = null;
-    let sampledSec = playerStore.getState().position;
-    let sampledAt = Date.now();
-    const resample = () => {
-      const s = playerStore.getState();
-      sampledSec = s.position;
-      sampledAt = Date.now();
+    let lastMs = -1;
+    const sync = () => {
+      if (!appActiveRef.current) return;
+      const ms = playerStore.getState().position * 1000;
+      if (ms === lastMs) return;
+      lastMs = ms;
+      positionMs.value = ms;
     };
-    const tick = () => {
-      const s = playerStore.getState();
-      const elapsedSec =
-        s.playbackState === 'playing' ? (Date.now() - sampledAt) / 1000 : 0;
-      extrapolatedMs.value = (sampledSec + elapsedSec) * 1000;
-      rafId = requestAnimationFrame(tick);
-    };
-    const start = () => {
-      if (rafId != null) return;
-      resample();
-      tick();
-    };
-    const stop = () => {
-      if (rafId != null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-    };
-    const unsub = playerStore.subscribe(resample);
+    const unsub = playerStore.subscribe(sync);
     const appSub = AppState.addEventListener('change', (next) => {
       const active = next === 'active';
       appActiveRef.current = active;
       if (active) {
-        start();
+        sync();
         // While backgrounded the active index kept advancing but auto-scroll
         // was suppressed, so the view is parked on a stale line. Re-centre,
         // but via maybeAutoScroll so a user who scrolled away just before
         // backgrounding isn't yanked back inside the lockout window.
         maybeAutoScrollRef.current();
-      } else {
-        stop();
       }
     });
-    if (appActiveRef.current) start();
+    sync();
     return () => {
       unsub();
       appSub.remove();
-      stop();
     };
-  }, [extrapolatedMs]);
+  }, [positionMs]);
 
   return (
     <View style={styles.container} onLayout={handleContainerLayout}>
@@ -351,7 +326,7 @@ export const SyncedLyricsView = memo(function SyncedLyricsView({
                   activeIndex={activeIndexSV}
                   fromMs={fromMs}
                   toMs={toMs}
-                  extrapolatedMs={extrapolatedMs}
+                  positionMs={positionMs}
                   textColor={textColor}
                 />
               )}

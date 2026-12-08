@@ -70,6 +70,7 @@ jest.mock('../../utils/haptics', () => ({
 }));
 
 import React from 'react';
+import { AppState } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 
 import { seekTo } from '../../services/playerService';
@@ -161,5 +162,19 @@ describe('SyncedLyricsView', () => {
     const { UNSAFE_root } = renderView({ lines: [] });
     expect(UNSAFE_root).toBeTruthy();
     expect(seekTo).not.toHaveBeenCalled();
+  });
+
+  it('runs no per-frame loop, playing or paused', () => {
+    // jest's AppState mock has no real state; the loop only ever ran in the foreground.
+    const original = AppState.currentState;
+    Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
+    const raf = jest.spyOn(global, 'requestAnimationFrame');
+    playerStore.setState({ playbackState: 'playing' });
+    renderView({ lines: [{ startMs: 0, text: 'intro' }, { startMs: 20_000, text: 'verse' }] });
+    playerStore.setState({ position: 5 });
+    playerStore.setState({ playbackState: 'paused' });
+    expect(raf).not.toHaveBeenCalled();
+    raf.mockRestore();
+    Object.defineProperty(AppState, 'currentState', { value: original, configurable: true });
   });
 });
