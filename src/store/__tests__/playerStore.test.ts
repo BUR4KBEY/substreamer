@@ -70,6 +70,17 @@ describe('playerStore', () => {
       playerStore.getState().setProgress(10, 0, 50);
       expect(playerStore.getState().duration).toBe(0);
     });
+
+    it('does not notify subscribers when the sample is unchanged', () => {
+      playerStore.getState().setProgress(10, 200, 50);
+      const listener = jest.fn();
+      const unsub = playerStore.subscribe(listener);
+      playerStore.getState().setProgress(10, 200, 50);
+      expect(listener).not.toHaveBeenCalled();
+      playerStore.getState().setProgress(10, 200, 60);
+      expect(listener).toHaveBeenCalledTimes(1);
+      unsub();
+    });
   });
 
   it('setError updates error', () => {
