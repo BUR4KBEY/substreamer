@@ -33,7 +33,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { MarqueeText } from '@/components/MarqueeText';
 import { MoreOptionsButton } from '@/components/MoreOptionsButton';
 import { PlaybackRateButton } from '@/components/PlaybackRateButton';
-import { PlayerProgressBar } from '@/components/PlayerProgressBar';
+import { PlayerProgress } from '@/components/player/PlayerProgress';
 import { PlayerTabBar, type PlayerTab } from '@/components/PlayerTabBar';
 import { RepeatButton } from '@/components/RepeatButton';
 import { ShuffleButton } from '@/components/ShuffleButton';
@@ -55,7 +55,6 @@ import { useTheme } from '@/hooks/useTheme';
 import { offlineModeStore } from '@/store/offlineModeStore';
 import {
   clearQueue,
-  retryPlayback,
   skipToNext,
   skipToPrevious,
   togglePlayPause,
@@ -464,11 +463,6 @@ const PlayerContent = memo(function PlayerContent({
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { isPlaying, isBuffering } = usePlaybackState();
-  const position = playerStore((s) => s.position);
-  const duration = playerStore((s) => s.duration);
-  const bufferedPosition = playerStore((s) => s.bufferedPosition);
-  const error = playerStore((s) => s.error);
-  const retrying = playerStore((s) => s.retrying);
   const queueLength = playerStore((s) => s.queue.length);
 
   const showSkipInterval = playbackSettingsStore((s) => s.showSkipIntervalButtons);
@@ -572,17 +566,7 @@ const PlayerContent = memo(function PlayerContent({
 
       {/* Progress bar */}
       <View style={[styles.progressSection, { marginBottom: m.progressMarginBottom }]}>
-        <PlayerProgressBar
-          position={position}
-          duration={duration}
-          bufferedPosition={bufferedPosition}
-          colors={colors}
-          onSeek={handleSeek}
-          isBuffering={isBuffering}
-          error={error}
-          retrying={retrying}
-          onRetry={retryPlayback}
-        />
+        <PlayerProgress colors={colors} onSeek={handleSeek} />
       </View>
 
       {/* Three equal flex spacers (above the primary row, between the rows,

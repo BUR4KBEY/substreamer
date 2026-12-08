@@ -162,7 +162,8 @@ function setPosition(position: number, trackId: string, duration?: number): void
 }
 
 /** Store the resume position at most once per {@link PERSIST_INTERVAL_MS}. Returns
- *  whether it wrote. Folded into the parent row, alongside the cursor it belongs to. */
+ *  whether it wrote. Folded into the parent row, alongside the cursor it belongs to.
+ *  A position that is already stored (a paused engine keeps re-emitting it) is skipped. */
 export function persistPositionIfDue(
   position: number,
   trackId: string,
@@ -170,6 +171,12 @@ export function persistPositionIfDue(
 ): boolean {
   const now = Date.now();
   if (now - lastPositionPersistTime < PERSIST_INTERVAL_MS) return false;
+  if (
+    livePositionTrackId === trackId &&
+    livePosition === clampPersistedPosition(position, duration)
+  ) {
+    return false;
+  }
   lastPositionPersistTime = now;
   setPosition(position, trackId, duration);
   // A queue change inside its debounce window carries the position out with it.

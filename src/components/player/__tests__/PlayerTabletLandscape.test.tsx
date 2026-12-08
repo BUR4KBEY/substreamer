@@ -102,9 +102,15 @@ jest.mock('@/components/CachedImage', () => {
   return { CachedImage: () => <View testID="cover" /> };
 });
 
+const mockMarqueeRenders = { count: 0 };
 jest.mock('@/components/MarqueeText', () => {
   const { Text } = require('react-native');
-  return { MarqueeText: ({ children }: { children: React.ReactNode }) => <Text>{children}</Text> };
+  return {
+    MarqueeText: ({ children }: { children: React.ReactNode }) => {
+      mockMarqueeRenders.count++;
+      return <Text>{children}</Text>;
+    },
+  };
 });
 
 jest.mock('@/components/BookmarkButton', () => {
@@ -127,9 +133,15 @@ jest.mock('@/components/PlaybackRateButton', () => {
   return { PlaybackRateButton: () => <View testID="rate-button" /> };
 });
 
+const mockProgressPositions: number[] = [];
 jest.mock('@/components/PlayerProgressBar', () => {
   const { View } = require('react-native');
-  return { PlayerProgressBar: () => <View testID="progress-bar" /> };
+  return {
+    PlayerProgressBar: ({ position }: { position: number }) => {
+      mockProgressPositions.push(position);
+      return <View testID="progress-bar" />;
+    },
+  };
 });
 
 jest.mock('@/components/QueueItemRow', () => {
@@ -315,5 +327,23 @@ describe('PlayerTabletLandscape lyrics gate', () => {
     render(<PlayerTabletLandscape expandProgress={expandProgress} />);
 
     expect(fetchLyrics).not.toHaveBeenCalled();
+  });
+});
+
+describe('PlayerTabletLandscape progress ticks', () => {
+  it('re-renders only the progress bar on a position tick', () => {
+    render(<PlayerTabletLandscape expandProgress={expandProgress} />);
+    const marqueeBefore = mockMarqueeRenders.count;
+    mockProgressPositions.length = 0;
+
+    act(() => {
+      playerStore.getState().setProgress(31, 180, 30);
+    });
+    act(() => {
+      playerStore.getState().setProgress(32, 180, 30);
+    });
+
+    expect(mockProgressPositions).toEqual([31, 32]);
+    expect(mockMarqueeRenders.count).toBe(marqueeBefore);
   });
 });

@@ -83,11 +83,19 @@ export const playerStore = create<PlayerState>()((set) => ({
   setPlaybackState: (playbackState) => set({ playbackState }),
   setQueue: (queue) => set({ queue }),
   setProgress: (position, duration, buffered) =>
-    set((state) => ({
-      position,
-      duration: duration > 0 ? duration : (state.currentTrack?.duration ?? 0),
-      bufferedPosition: buffered,
-    })),
+    set((state) => {
+      const nextDuration = duration > 0 ? duration : (state.currentTrack?.duration ?? 0);
+      // The Android engine re-emits the same sample while paused; returning the same
+      // state object makes zustand skip notifying every subscriber.
+      if (
+        state.position === position &&
+        state.duration === nextDuration &&
+        state.bufferedPosition === buffered
+      ) {
+        return state;
+      }
+      return { position, duration: nextDuration, bufferedPosition: buffered };
+    }),
   setError: (error) => set({ error }),
   setRetrying: (retrying) => set({ retrying }),
   setQueueLoading: (loading) => set({ queueLoading: loading }),

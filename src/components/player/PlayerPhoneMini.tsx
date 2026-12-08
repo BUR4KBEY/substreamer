@@ -1,7 +1,7 @@
 import Ionicons from "@react-native-vector-icons/ionicons/static";
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import { useCallback, useMemo } from 'react';
+import { memo, useCallback, useMemo } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
@@ -27,17 +27,10 @@ export function PlayerPhoneMini() {
   const songCoverArtId = currentTrack?.coverArt ?? undefined;
   const songAlbumId = currentTrack?.albumId;
   const playbackState = playerStore((s) => s.playbackState);
-  const position = playerStore((s) => s.position);
-  const duration = playerStore((s) => s.duration);
   const queueLoading = playerStore((s) => s.queueLoading);
   const currentTrackIndex = playerStore((s) => s.currentTrackIndex);
   const queue = playerStore((s) => s.queue);
   const repeatMode = playbackSettingsStore((s) => s.repeatMode);
-
-  // Rendered synchronously from the store each re-render — same contract as
-  // PlayerProgressBar so the two surfaces can never visually diverge.
-  const progress = duration > 0 ? Math.max(0, Math.min(position / duration, 1)) : 0;
-
   const error = playerStore((s) => s.error);
   const isPlaying = playbackState === 'playing' || playbackState === 'buffering';
   const isBuffering = playbackState === 'buffering' || playbackState === 'loading';
@@ -86,19 +79,7 @@ export function PlayerPhoneMini() {
 
   return (
     <View style={[styles.container, { backgroundColor: withAlpha(colors.card, 0.65) }]}>
-      {/* Progress bar */}
-      <View style={styles.progressTrack}>
-        <View
-          style={[
-            styles.progressFill,
-            {
-              backgroundColor: colors.primary,
-              opacity: 0.65,
-              width: `${progress * 100}%`,
-            },
-          ]}
-        />
-      </View>
+      <MiniProgressFill color={colors.primary} />
 
       {/* Gradient overlay */}
       <Animated.View style={[absoluteFill, gradientAnimatedStyle]} pointerEvents="none">
@@ -182,6 +163,25 @@ export function PlayerPhoneMini() {
     </View>
   );
 }
+
+/** Isolated so the 2 Hz position ticks re-render only the fill, not the whole mini player. */
+const MiniProgressFill = memo(function MiniProgressFill({ color }: { color: string }) {
+  // Rendered synchronously from the store each re-render — same contract as
+  // PlayerProgressBar so the two surfaces can never visually diverge.
+  const progress = playerStore((s) =>
+    s.duration > 0 ? Math.max(0, Math.min(s.position / s.duration, 1)) : 0,
+  );
+  return (
+    <View style={styles.progressTrack}>
+      <View
+        style={[
+          styles.progressFill,
+          { backgroundColor: color, opacity: 0.65, width: `${progress * 100}%` },
+        ]}
+      />
+    </View>
+  );
+});
 
 const styles = StyleSheet.create({
   container: {

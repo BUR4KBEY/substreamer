@@ -477,6 +477,18 @@ describe('persistPositionIfDue', () => {
     expect(liveRow()?.position_sec).toBe(50);
   });
 
+  it('skips a position that is already stored, even past the interval', async () => {
+    persistPositionIfDue(10, 's-00');
+    jest.advanceTimersByTime(PERSIST_INTERVAL_MS + 1);
+
+    // A paused engine re-emits the same position; there is nothing to write.
+    expect(persistPositionIfDue(10, 's-00')).toBe(false);
+    // The same offset on another track is a new position.
+    expect(persistPositionIfDue(10, 's-01')).toBe(true);
+    await drain();
+    expect(getPersistedPosition()).toEqual({ position: 10, trackId: 's-01' });
+  });
+
   it('clamps a position past the duration down to the duration', async () => {
     // e.g. a transcoded stream reporting position beyond its estimated length.
     persistPositionIfDue(1721, 's-00', 1061);
