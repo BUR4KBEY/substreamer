@@ -24,7 +24,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { MarqueeText } from '@/components/MarqueeText';
 import { MoreOptionsButton } from '@/components/MoreOptionsButton';
 import { PlaybackRateButton } from '@/components/PlaybackRateButton';
-import { PlayerProgressBar } from '@/components/PlayerProgressBar';
+import { PlayerProgress } from '@/components/player/PlayerProgress';
 import { RepeatButton } from '@/components/RepeatButton';
 import { ShuffleButton } from '@/components/ShuffleButton';
 import { ShuffleOverlay } from '@/components/ShuffleOverlay';
@@ -43,7 +43,6 @@ import { useShuffleOverlay } from '@/hooks/useShuffleOverlay';
 import { useTheme } from '@/hooks/useTheme';
 import {
   clearQueue,
-  retryPlayback,
   skipToNext,
   skipToPrevious,
   togglePlayPause,
@@ -244,7 +243,7 @@ export function PlayerTabletPortrait() {
                 </View>
 
                 <View style={styles.progressSection}>
-                  <ProgressBar colors={colors} handleSeek={handleSeek} />
+                  <PlayerProgress colors={colors} onSeek={handleSeek} />
                 </View>
 
                 <PlaybackControls
@@ -354,39 +353,6 @@ const ModeToggle = memo(function ModeToggle({
         </Pressable>
       )}
     </View>
-  );
-});
-
-/* ------------------------------------------------------------------ */
-/*  Progress bar (subscribes to playback position)                     */
-/* ------------------------------------------------------------------ */
-
-const ProgressBar = memo(function ProgressBar({
-  colors,
-  handleSeek,
-}: {
-  colors: ThemeColors;
-  handleSeek: (seconds: number) => void;
-}) {
-  const position = playerStore((s) => s.position);
-  const duration = playerStore((s) => s.duration);
-  const bufferedPosition = playerStore((s) => s.bufferedPosition);
-  const { isBuffering } = usePlaybackState();
-  const error = playerStore((s) => s.error);
-  const retrying = playerStore((s) => s.retrying);
-
-  return (
-    <PlayerProgressBar
-      position={position}
-      duration={duration}
-      bufferedPosition={bufferedPosition}
-      colors={colors}
-      onSeek={handleSeek}
-      isBuffering={isBuffering}
-      error={error}
-      retrying={retrying}
-      onRetry={retryPlayback}
-    />
   );
 });
 
