@@ -977,6 +977,23 @@ describe('AppState listener (lines 114-115)', () => {
     // Trigger with 'background' — no-op branch (next !== 'active')
     callback('background');
   });
+
+  it('re-checks incomplete covers on resume without walking the cache tree', async () => {
+    const { AppState } = jest.requireMock('react-native') as {
+      AppState: { addEventListener: jest.Mock };
+    };
+    const listeners = AppState.addEventListener.mock.calls
+      .filter((c: unknown[]) => c[0] === 'change')
+      .map((c: unknown[]) => c[1] as (next: string) => void);
+    mockListDirectoryAsync.mockClear();
+    mockFindIncompleteCovers.mockClear();
+
+    listeners.forEach((cb) => cb('active'));
+    await flushSpawned();
+
+    expect(mockFindIncompleteCovers).toHaveBeenCalled();
+    expect(mockListDirectoryAsync).not.toHaveBeenCalled();
+  });
 });
 
 describe('repairIncompleteImages — inner listDirectoryAsync failure (line 182)', () => {
@@ -1422,6 +1439,15 @@ describe('deferredImageCacheInit — throttle + idle deferral', () => {
     } finally {
       migrationGateStore.getState().reset();
     }
+  });
+
+  it('repairs on coming back online without walking the cache tree', async () => {
+    mockOfflineMode.offlineMode = false;
+    mockListDirectoryAsync.mockClear();
+    for (const sub of offlineSubscribers) sub({ offlineMode: false }, { offlineMode: true });
+    await flushSpawned();
+    expect(mockFindIncompleteCovers).toHaveBeenCalled();
+    expect(mockListDirectoryAsync).not.toHaveBeenCalled();
   });
 
   it('skips repair when offline (unchanged legacy behaviour)', async () => {

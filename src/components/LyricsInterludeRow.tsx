@@ -15,7 +15,7 @@ interface LyricsInterludeRowProps {
   fromMs: number;
   /** Start time of the next line (ms, with offset applied). */
   toMs: number;
-  extrapolatedMs: SharedValue<number>;
+  positionMs: SharedValue<number>;
   textColor: string;
 }
 
@@ -32,7 +32,7 @@ export const LyricsInterludeRow = memo(function LyricsInterludeRow({
   activeIndex,
   fromMs,
   toMs,
-  extrapolatedMs,
+  positionMs,
   textColor,
 }: LyricsInterludeRowProps) {
   const isActive = useDerivedValue(
@@ -44,7 +44,7 @@ export const LyricsInterludeRow = memo(function LyricsInterludeRow({
     if (activeIndex.value !== pairIndex) return 0;
     const span = toMs - fromMs;
     if (span <= 0) return 0;
-    const p = (extrapolatedMs.value - fromMs) / span;
+    const p = (positionMs.value - fromMs) / span;
     return p < 0 ? 0 : p > 1 ? 1 : p;
   }, [pairIndex, fromMs, toMs]);
 

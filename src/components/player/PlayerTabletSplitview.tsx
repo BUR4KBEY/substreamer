@@ -17,7 +17,7 @@ import { FavoriteButton } from '@/components/FavoriteButton';
 import { MarqueeText } from '@/components/MarqueeText';
 import { MoreOptionsButton } from '@/components/MoreOptionsButton';
 import { PlaybackRateButton } from '@/components/PlaybackRateButton';
-import { PlayerProgressBar } from '@/components/PlayerProgressBar';
+import { PlayerProgress } from '@/components/player/PlayerProgress';
 import { QueueItemRow } from '@/components/QueueItemRow';
 import { RepeatButton } from '@/components/RepeatButton';
 import { ShuffleButton } from '@/components/ShuffleButton';
@@ -32,7 +32,6 @@ import { usePlaybackState } from '@/hooks/usePlaybackState';
 import { useShuffleOverlay } from '@/hooks/useShuffleOverlay';
 import { useTheme } from '@/hooks/useTheme';
 import {
-  retryPlayback,
   skipToNext,
   skipToPrevious,
   togglePlayPause,
@@ -219,11 +218,6 @@ const PanelHeader = memo(function PanelHeader({
   const songCoverArtId = currentTrack?.coverArt ?? undefined;
   const songAlbumId = currentTrack?.albumId;
   const { isPlaying, isBuffering } = usePlaybackState();
-  const position = playerStore((s) => s.position);
-  const duration = playerStore((s) => s.duration);
-  const bufferedPosition = playerStore((s) => s.bufferedPosition);
-  const error = playerStore((s) => s.error);
-  const retrying = playerStore((s) => s.retrying);
 
   const { canSkipNext, canSkipPrevious } = useCanSkip();
 
@@ -291,17 +285,7 @@ const PanelHeader = memo(function PanelHeader({
 
           {/* Progress bar */}
           <View style={styles.progressSection}>
-            <PlayerProgressBar
-              position={position}
-              duration={duration}
-              bufferedPosition={bufferedPosition}
-              colors={colors}
-              onSeek={handleSeek}
-              isBuffering={isBuffering}
-              error={error}
-              retrying={retrying}
-              onRetry={retryPlayback}
-            />
+            <PlayerProgress colors={colors} onSeek={handleSeek} />
           </View>
 
           {/* Playback controls */}

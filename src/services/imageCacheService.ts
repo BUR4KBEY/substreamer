@@ -597,7 +597,7 @@ export function initImageCache(): void {
             // Not during the re-key pass: it clears the image queue, and a repair would
             // queue retired ids straight back into it.
             if (isReidRunning()) return;
-            await repairIncompleteImages('appstate-active');
+            await repairIncompleteImages('appstate-active', { skipTmpSweep: true });
           })(),
           'imageCache.appStateActive',
         );
@@ -715,7 +715,7 @@ offlineModeStore.subscribe((state, prev) => {
       await awaitFirstPing();
       if (offlineModeStore.getState().offlineMode) return;
       if (isReidRunning()) return;
-      await repairIncompleteImages('offline-resume');
+      await repairIncompleteImages('offline-resume', { skipTmpSweep: true });
     })(),
     'imageCache.offlineResume',
   );
@@ -1027,20 +1027,8 @@ export interface RepairOutcome {
   removed: number;
 }
 
-export async function repairIncompleteImages(
-  source: string = 'auto',
-  opts: { removeUnrepairable?: boolean } = {},
-): Promise<RepairOutcome> {
-  logImageCache(`repair start source=${source} removeUnrepairable=${opts.removeUnrepairable === true}`);
-  // 1. Sentinel sweep first — these should never have rows. Their count
-  //    does NOT enter `queued` (which only covers the user-actionable
-  //    incomplete set) but it does add to `removed` so the toast can
-  //    report "2 sentinels removed".
-  const sentinelCoversCleared = await sweepSentinelRows();
-  logImageCache(`repair sentinel-sweep cleared=${sentinelCoversCleared}`);
-
-  // 2. .tmp sweep — clean up abandoned half-writes from previous sessions
-  //    or crashes before re-queuing anything.
+/** Delete abandoned `.tmp` half-writes. Lists every per-cover directory. */
+async function sweepTmpFiles(): Promise<void> {
   const dir = ensureCacheDir();
   let subDirNames: string[];
   try {
@@ -1068,6 +1056,25 @@ export async function repairIncompleteImages(
     }
   }
   logImageCache(`repair tmp-sweep deleted=${tmpDeleted} top-level-dirs=${subDirNames.length}`);
+}
+
+export async function repairIncompleteImages(
+  source: string = 'auto',
+  opts: { removeUnrepairable?: boolean; skipTmpSweep?: boolean } = {},
+): Promise<RepairOutcome> {
+  logImageCache(`repair start source=${source} removeUnrepairable=${opts.removeUnrepairable === true}`);
+  // 1. Sentinel sweep first — these should never have rows. Their count
+  //    does NOT enter `queued` (which only covers the user-actionable
+  //    incomplete set) but it does add to `removed` so the toast can
+  //    report "2 sentinels removed".
+  const sentinelCoversCleared = await sweepSentinelRows();
+  logImageCache(`repair sentinel-sweep cleared=${sentinelCoversCleared}`);
+
+  // 2. .tmp sweep — clean up abandoned half-writes from previous sessions
+  //    or crashes before re-queuing anything. Both writers delete their .tmp on
+  //    failure, so one only survives a process death: the launch pass catches it
+  //    and resume skips the walk.
+  if (!opts.skipTmpSweep) await sweepTmpFiles();
 
   // 3. Re-queue and AWAIT completion for each incomplete cover. We use
   //    cacheAllSizes() rather than poking downloadQueue + processQueue()

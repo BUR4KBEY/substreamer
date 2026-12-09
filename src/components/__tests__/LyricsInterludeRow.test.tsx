@@ -19,13 +19,13 @@ const { LyricsInterludeRow } = require('../LyricsInterludeRow');
 function setup({
   pairIndex = 0,
   activeIndex = 0,
-  extrapolatedMs = 0,
+  positionMs = 0,
   fromMs = 0,
   toMs = 10_000,
 }: {
   pairIndex?: number;
   activeIndex?: number;
-  extrapolatedMs?: number;
+  positionMs?: number;
   fromMs?: number;
   toMs?: number;
 } = {}) {
@@ -35,7 +35,7 @@ function setup({
       activeIndex={{ value: activeIndex }}
       fromMs={fromMs}
       toMs={toMs}
-      extrapolatedMs={{ value: extrapolatedMs }}
+      positionMs={{ value: positionMs }}
       textColor="#ffffff"
     />,
   );
@@ -71,7 +71,7 @@ describe('LyricsInterludeRow', () => {
     const { UNSAFE_root } = setup({
       fromMs: 0,
       toMs: 5000,
-      extrapolatedMs: 100_000, // far past toMs
+      positionMs: 100_000, // far past toMs
       activeIndex: 0,
       pairIndex: 0,
     });
@@ -82,7 +82,7 @@ describe('LyricsInterludeRow', () => {
     const { UNSAFE_root } = setup({
       fromMs: 10_000,
       toMs: 15_000,
-      extrapolatedMs: 0, // before fromMs
+      positionMs: 0, // before fromMs
       activeIndex: 0,
       pairIndex: 0,
     });
